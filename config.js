@@ -7,5 +7,5 @@
  * 空欄のままの場合は「ローカルお試しモード」（ブラウザ内のみ保存）で動作します。
  */
 window.KEIKEN_CONFIG = {
-  GAS_ENDPOINT: "https://script.google.com/macros/s/AKfycbwRtnNM2_onY9NZtBzLV1rgknDcwOdYEvY8KHvCKBggfcRjkQthFglMYL5HG_lXubH8-w/exec",
+  GAS_ENDPOINT: "https://script.google.com/macros/s/AKfycbyA6yUkZJht1HFpKZ_rXmvPi1abADKJty2m0Ngpf5Fwa3DNlzRRtIKzpkqSQHgvX0orjA/exec",
 };
