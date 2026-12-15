@@ -219,6 +219,7 @@
       candidates: [],
       description: "",
       error: "",
+      aiNote: "",
       img: "",
       imgName: "",
       reading: false,
@@ -622,6 +623,9 @@
         "</div>";
     }
 
+    if (imp.aiNote) {
+      body += '<div class="notice"><span>' + esc(imp.aiNote) + "</span></div>";
+    }
     if (imp.error) {
       body += '<div class="notice error-notice" role="alert"><span>' + esc(imp.error) + "</span></div>";
     }
@@ -1187,6 +1191,7 @@
     imp.candidates = [];
     imp.description = "";
     imp.error = "";
+    imp.aiNote = "";
     imp.progress = 0;
     imp.stage = "画像認識を準備中";
     imp.aligning = false;
@@ -1223,7 +1228,8 @@
           }
         } catch (aiErr) {
           if (ctrl.signal.aborted) return;
-          // APIキー未設定や一時エラー時はローカルOCRに自動フォールバック
+          // APIキー未設定や一時エラー時はローカルOCRに自動フォールバック（理由は画面に表示）
+          imp.aiNote = "AI読み取りに失敗したため端末内OCRに切り替えました（原因: " + (aiErr && aiErr.message ? aiErr.message : "通信エラー") + "）";
           imp.stage = "端末内OCRに切り替えて読み取り中";
           imp.progress = 10;
           render();
