@@ -994,7 +994,7 @@
               "</label>" +
               '<div class="field-label text-question">' +
                 '<span>【試験対策用】良ければ、授業のスライドや、メモやノートやプリントなどを写真にして送ってください！ <span class="optional-badge">任意</span></span>' +
-                '<p class="file-disclaimer">先生から配布しないでと言った資料を含めるのはなるべく控えてください</p>' +
+                '<p class="file-disclaimer">先生から配布しないでと言った資料を含めるのはなるべく控えてください！容量が大きい場合は直接幹事長にlineして送ってください🙇</p>' +
                 '<input id="rv-file-input" type="file" hidden multiple accept="image/*,application/pdf,.pdf" />' +
                 '<button type="button" class="attachment-upload" data-action="pick-material"' + (state.uploadState ? " disabled" : "") + ">" +
                   "<span><strong>" + esc(state.uploadState || "資料を添付する") + "</strong><small>画像・PDFなど（複数選択可）</small></span>" +
