@@ -29,6 +29,7 @@
     { key: "grade", label: "成績に関して", short: "成績", low: "良い成績を取りにくい", high: "良い成績を取りやすい" },
   ];
   const LIKERT_OPTIONAL_INDICES = new Set([3]); // 「先生が優しい」は任意
+  const REQUIRED_LIKERT_INDICES = [0, 1, 2, 4];
   const REQUIRED_PER_COURSE = 8;
   const EXAMPLE_TEXT =
     "月2 ミクロ経済学入門\n火1 線形代数入門\n水3 経済数学入門\n木2 日本経済論\n金4 ゲーム理論入門\nオンデマンド 政治の世界";
@@ -88,8 +89,9 @@
   }
 
   function completeCount(r) {
-    const reqLikert = (r.likert || []).filter(
-      (x, idx) => !LIKERT_OPTIONAL_INDICES.has(idx) && typeof x === "number" && x >= 0 && x < SCALE.length
+    const likert = Array.isArray(r.likert) ? r.likert : [];
+    const reqLikert = REQUIRED_LIKERT_INDICES.filter(
+      (idx) => typeof likert[idx] === "number" && likert[idx] >= 0 && likert[idx] < SCALE.length
     ).length;
     return (
       Number(rateDone(r.content)) +
@@ -106,19 +108,17 @@
 
   function stats(draft) {
     const courseDone = draft.courses.reduce((sum, c) => sum + completeCount(c.review), 0);
-    const commonDone = Number(draft.lineName.trim().length > 0);
-    const required = draft.courses.length * REQUIRED_PER_COURSE + 1;
-    const done = courseDone + commonDone;
+    const required = draft.courses.length * REQUIRED_PER_COURSE;
+    const done = courseDone;
     const finished = draft.courses.filter((c) => completeCount(c.review) === REQUIRED_PER_COURSE).length;
     return {
       done,
       required,
-      percent: draft.courses.length ? Math.floor((100 * done) / required) : 0,
+      percent: required > 0 ? Math.floor((100 * done) / required) : 0,
       finished,
       total: draft.courses.length,
-      canSubmit: commonDone === 1 && finished >= 1,
-      allFinished: draft.courses.length > 0 && done === required,
-      commonDone,
+      canSubmit: finished >= 1,
+      allFinished: draft.courses.length > 0 && finished === draft.courses.length,
     };
   }
 
@@ -163,9 +163,12 @@
           c.name.normalize("NFKC").replace(/\s/g, "") === name.normalize("NFKC").replace(/\s/g, "") &&
           c.teacher.normalize("NFKC").trim() === teacher.normalize("NFKC").trim()
       );
+      const color = typeof x.color === "string" && /^#[0-9a-fA-F]{6}$/.test(x.color) ? x.color : "";
       if (!course) {
-        course = { id: uniqueId(), name, teacher, slots: [], review: blankReview(), attachments: [] };
+        course = { id: uniqueId(), name, teacher, color, slots: [], review: blankReview(), attachments: [] };
         result.push(course);
+      } else if (color && !course.color) {
+        course.color = color;
       }
       if (!course.slots.some((s) => s.day === slot.day && s.period === slot.period)) course.slots.push(slot);
     }
@@ -225,7 +228,7 @@
       layout: null,
       aligning: false,
       firstPoint: null,
-      dayCount: 6,
+      dayMode: "6",
       startPeriod: 1,
       endPeriod: 7,
       abort: null,
@@ -248,12 +251,6 @@
 
   let syncTimer = null;
   let syncInFlight = null;
-  let confirmSubmitTimer = null;
-
-  function resetConfirmSubmit() {
-    if (confirmSubmitTimer) { clearTimeout(confirmSubmitTimer); confirmSubmitTimer = null; }
-    state.confirmSubmit = false;
-  }
 
   function buildSyncPayload(action) {
     const s = stats(state.draft);
@@ -282,12 +279,25 @@
   }
 
   async function postGas(payload) {
-    const res = await fetch(GAS_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({ ok: false, error: "応答の解析に失敗しました。" }));
+    let res;
+    try {
+      res = await fetch(GAS_ENDPOINT, {
+        method: "POST",
+        mode: "cors",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+      });
+    } catch (_) {
+      throw new Error("スプレッドシート（GAS）に接続できませんでした。config.js の URL と GAS のデプロイ設定（「アクセスできるユーザー：全員」）を確認してください。");
+    }
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (_) {
+      throw new Error("GASから正しい応答が返りませんでした。デプロイ設定が「全員」になっているか、URLの末尾が /exec か確認してください。");
+    }
     if (!res.ok || !data.ok) {
       throw new Error(data.error || "スプレッドシートとの通信に失敗しました。");
     }
@@ -396,13 +406,25 @@
     );
   }
 
+  function tileColorStyle(hex) {
+    if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return "";
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    const dr = Math.max(0, Math.round(r * 0.82));
+    const dg = Math.max(0, Math.round(g * 0.82));
+    const db = Math.max(0, Math.round(b * 0.82));
+    const border = "#" + [dr, dg, db].map((n) => n.toString(16).padStart(2, "0")).join("");
+    return ' style="--tilebg:' + hex + ';--tileborder:' + border + '"';
+  }
+
   function tileHTML(c, showSlot) {
     const percent = coursePercent(c);
     const tone = [...c.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 5;
     const statusCls = percent === 100 ? " tile-complete" : percent > 0 ? " tile-progress" : " tile-new";
     const statusLabel = percent === 100 ? "✓ 回答完了" : percent === 0 ? "未回答" : "回答中";
     return (
-      '<button type="button" class="course-tile tone-' + tone + statusCls + '" data-open-course="' + esc(c.id) + '">' +
+      '<button type="button" class="course-tile tone-' + tone + statusCls + '"' + tileColorStyle(c.color) + ' data-open-course="' + esc(c.id) + '">' +
         '<div class="tile-stars">' +
           '<div><span>内容</span>' + miniStarsHTML(c.review.content) + "</div>" +
           '<div><span>単位</span>' + miniStarsHTML(c.review.credit) + "</div>" +
@@ -430,7 +452,7 @@
       (val === null ? "☆–" : "★" + val) + "</span></span>";
     const placement = other ? compactSlotLabel(c) : slot ? slot.day + "曜" + slot.period + "限" : "";
     return (
-      '<button type="button" class="compact-course-tile tone-' + tone + statusCls + '" title="' + esc(c.name) + '" data-open-course="' + esc(c.id) + '">' +
+      '<button type="button" class="compact-course-tile tone-' + tone + statusCls + '"' + tileColorStyle(c.color) + ' title="' + esc(c.name) + '" data-open-course="' + esc(c.id) + '">' +
         '<div class="compact-ratings" aria-hidden="true">' + r(c.review.content, "内") + r(c.review.credit, "単") + "</div>" +
         '<div class="compact-course-name">' + esc(c.name) + "</div>" +
         (other ? '<span class="compact-other-slot">' + esc(placement) + "</span>" : "") +
@@ -444,7 +466,7 @@
     const s = stats(state.draft);
     const hasLine = state.draft.lineName.trim().length > 0;
     const steps = [
-      { id: 1, title: "LINE名", done: hasLine },
+      { id: 1, title: "LINE名", done: hasLine || state.step > 1 },
       { id: 2, title: "時間割の取り込み", done: state.draft.courses.length > 0 },
       { id: 3, title: "授業評価", done: !!state.draft.submittedAt || s.allFinished },
     ];
@@ -467,18 +489,17 @@
   }
 
   function renderStep1() {
-    const hasLine = state.draft.lineName.trim().length > 0;
     return (
       '<section class="panel form-section-panel">' +
         '<div class="form-section-head">' +
           '<span class="step-label">セクション 1 / 3</span>' +
           "<h2>LINE名の入力</h2>" +
-          "<p>早稲田大学 政経経済研究会（けーけん）の授業評価アンケートです。まずLINE名を入力してください。</p>" +
+          "<p>早稲田大学 政経経済研究会（けーけん）の授業評価アンケートです。LINE名は任意なので、空欄のまま進むこともできます。</p>" +
         "</div>" +
         '<form id="step1-form">' +
           '<label class="field-label">' +
-            '<span>LINE名 <span class="required-badge">必須</span></span>' +
-            '<input id="profile-line" type="text" maxlength="150" autocomplete="nickname" placeholder="LINEで使っている名前" value="' + esc(state.draft.lineName) + '" />' +
+            '<span>LINE名 <span class="optional-badge">任意</span></span>' +
+            '<input id="profile-line" type="text" maxlength="150" autocomplete="nickname" placeholder="LINEで使っている名前（未入力でも可）" value="' + esc(state.draft.lineName) + '" />' +
           "</label>" +
           '<p class="privacy-note">' +
             (GAS_ENDPOINT
@@ -487,7 +508,7 @@
           "</p>" +
           '<div class="form-section-footer">' +
             "<span></span>" +
-            '<button type="submit" id="step1-next" class="primary-button"' + (hasLine ? "" : " disabled") + ">次へ（時間割の取り込み） →</button>" +
+            '<button type="submit" id="step1-next" class="primary-button">次へ（時間割の取り込み） →</button>' +
           "</div>" +
         "</form>" +
       "</section>"
@@ -515,7 +536,7 @@
           '<p class="drop-zone-sub">' +
             (imp.img
               ? "別の画像に変える場合はここをタップまたはドロップしてください"
-              : "ここをタップして画像を選択、またはドラッグ＆ドロップ（PNG・JPEG / 20MBまで）") +
+              : "ここをタップして画像を選択、またはドラッグ＆ドロップ（PNG・JPEGなど）") +
           "</p>" +
           '<span class="primary-button drop-zone-cta">' + (imp.img ? "画像を選び直す" : "時間割の画像を選ぶ") + "</span>" +
           '<small class="drop-zone-note">画像は外部に送信されず、お使いの端末内で文字を読み取ります。</small>' +
@@ -537,9 +558,10 @@
           body +=
             '<div class="align-controls">' +
               '<label>曜日<select id="imp-day-count">' +
-                '<option value="5"' + (imp.dayCount === 5 ? " selected" : "") + ">月〜金</option>" +
-                '<option value="6"' + (imp.dayCount === 6 ? " selected" : "") + ">月〜土</option>" +
-                '<option value="7"' + (imp.dayCount === 7 ? " selected" : "") + ">月〜日</option>" +
+                '<option value="5"' + (imp.dayMode === "5" ? " selected" : "") + ">月〜金</option>" +
+                '<option value="6"' + (imp.dayMode === "6" ? " selected" : "") + ">月〜土</option>" +
+                '<option value="6+other"' + (imp.dayMode === "6+other" ? " selected" : "") + ">月〜土＋他（随時）</option>" +
+                '<option value="7"' + (imp.dayMode === "7" ? " selected" : "") + ">月〜日</option>" +
               "</select></label>" +
               '<label>開始時限<select id="imp-start-period">' +
                 PERIODS.map((p) => '<option value="' + p + '"' + (imp.startPeriod === p ? " selected" : "") + ">" + p + "限</option>").join("") +
@@ -791,7 +813,7 @@
     return (
       '<div class="survey-respondent-bar">' +
         '<div class="respondent-summary">' +
-          "<span>回答者：</span><strong>" + esc(state.draft.lineName.trim() || "LINE名未入力") + "</strong>" +
+          "<span>LINE名：</span><strong>" + esc(state.draft.lineName.trim() || "未入力（任意）") + "</strong>" +
           '<button type="button" class="text-button" data-step="1">変更</button>' +
         "</div>" +
         '<div class="respondent-actions">' +
@@ -826,17 +848,12 @@
     if (state.step !== 3) return "";
     const s = stats(state.draft);
     const submitted = !!state.draft.submittedAt && state.draft.submittedHash === draftHash();
-    const armed = state.confirmSubmit && s.canSubmit && !state.busySubmitting && !submitted;
 
     let hintText = "";
-    if (armed) {
-      hintText = "確認：もう一度押すと " + s.finished + " 授業分の回答を送信します。";
-    } else if (!s.commonDone) {
-      hintText = "先にLINE名を入力してください。";
-    } else if (s.canSubmit) {
+    if (s.canSubmit) {
       hintText = s.allFinished
-        ? "すべての必須項目が入力されました（誤送信防止のため2回押して送信）。"
-        : s.finished + " / " + s.total + " 授業が完了しています（誤送信防止のため2回押して送信）。";
+        ? "すべての必須項目が入力されました。"
+        : s.finished + " / " + s.total + " 授業が完了しています。このまま送信できます。";
     } else {
       hintText = "1授業以上の必須8項目を回答すると送信できます。";
     }
@@ -845,11 +862,9 @@
       ? "送信中…"
       : submitted
       ? "提出済み"
-      : armed
-      ? "もう一度押して送信確定"
       : state.draft.submittedAt
-      ? "再提出する（2回押し）"
-      : "送信する（2回押し）";
+      ? "再提出する"
+      : "送信する";
 
     return (
       '<footer class="submit-dock"><div class="submit-inner">' +
@@ -868,11 +883,11 @@
             (submitted
               ? '<span class="submitted-note">✓ 提出済み · ' + esc(String(state.draft.submittedAt).slice(0, 16)) + "</span>"
               : '<span class="save-indicator save-' + state.syncStatus + ' compact" data-sync-indicator data-compact>' + syncLabelHTML(true) + "</span>" +
-                '<span class="submit-secondary-text' + (armed ? " is-armed" : "") + '">' + esc(hintText) + "</span>") +
+                '<span class="submit-secondary-text">' + esc(hintText) + "</span>") +
           "</div>" +
           '<div class="submit-button-group">' +
             (!s.allFinished ? '<button type="button" class="secondary-button next-blank" data-action="next-incomplete">未回答を入力</button>' : "") +
-            '<button type="button" class="primary-button send-button' + (submitted ? " already-sent" : "") + (armed ? " confirm-armed" : "") + '" data-action="submit"' +
+            '<button type="button" class="primary-button send-button' + (submitted ? " already-sent" : "") + '" data-action="submit"' +
               (!s.canSubmit || state.busySubmitting || submitted ? " disabled" : "") + ">" +
               sendLabel +
             "</button>" +
@@ -977,8 +992,8 @@
                 '<span>【試験対策用】良ければ、授業のスライドや、メモやノートやプリントなどを写真にして送ってください！ <span class="optional-badge">任意</span></span>' +
                 '<p class="file-disclaimer">先生から配布しないでと言った資料を含めるのはなるべく控えてください</p>' +
                 '<input id="rv-file-input" type="file" hidden multiple accept="image/*,application/pdf,.pdf" />' +
-                '<button type="button" class="attachment-upload" data-action="pick-material"' + (state.uploadState || files.length >= 5 ? " disabled" : "") + ">" +
-                  "<span><strong>" + esc(state.uploadState || "資料を添付する") + "</strong><small>画像・PDF / 1件10MB以内・最大5件</small></span>" +
+                '<button type="button" class="attachment-upload" data-action="pick-material"' + (state.uploadState ? " disabled" : "") + ">" +
+                  "<span><strong>" + esc(state.uploadState || "資料を添付する") + "</strong><small>画像・PDFなど（複数選択可）</small></span>" +
                   "<span>↑</span>" +
                 "</button>" +
                 (state.fileError ? '<div class="notice error-notice"><span>' + esc(state.fileError) + "</span></div>" : "") +
@@ -1052,6 +1067,36 @@
     );
   }
 
+  function renderSubmitConfirmModal() {
+    if (!state.confirmSubmit) return "";
+    const s = stats(state.draft);
+    const unfinished = s.total - s.finished;
+    const lineLabel = state.draft.lineName.trim() || "未入力（任意）";
+    return (
+      '<div class="modal-backdrop" data-backdrop-close="confirm-submit">' +
+        '<div class="modal" role="dialog" aria-modal="true" aria-label="送信の確認">' +
+          '<header class="modal-header">' +
+            '<div><h2>回答を送信しますか？</h2><p>内容を確認して「送信する」を押してください。</p></div>' +
+            '<button type="button" class="icon-button modal-close" aria-label="閉じる" data-action="cancel-submit">✕</button>' +
+          "</header>" +
+          '<div class="modal-content">' +
+            '<div class="confirm-summary">' +
+              '<div class="confirm-row"><span>LINE名</span><strong>' + esc(lineLabel) + "</strong></div>" +
+              '<div class="confirm-row"><span>回答完了した授業</span><strong>' + s.finished + " / " + s.total + " 授業</strong></div>" +
+            "</div>" +
+            (unfinished > 0
+              ? '<p class="confirm-note">未完了の授業が ' + unfinished + " 授業残っていますが、このまま送信できます。送信後に残りを入力して再提出することも可能です。</p>"
+              : '<p class="confirm-note">すべての授業の必須項目が回答済みです。送信後に内容を修正して再提出することもできます。</p>') +
+          "</div>" +
+          '<footer class="modal-footer">' +
+            '<button type="button" class="secondary-button" data-action="cancel-submit">キャンセル</button>' +
+            '<button type="button" class="primary-button" data-action="confirm-submit">' + (state.draft.submittedAt ? "再提出する" : "送信する") + "</button>" +
+          "</footer>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
   function renderSuccessModal() {
     if (!state.showSuccess) return "";
     const s = stats(state.draft);
@@ -1092,6 +1137,7 @@
         renderSubmitDock() +
         renderReviewModal() +
         renderCourseEditorModal() +
+        renderSubmitConfirmModal() +
         renderSuccessModal() +
       "</div>";
 
@@ -1144,7 +1190,7 @@
       const detected = window.KeikenImporter.detectLayout(result);
       if (detected) {
         imp.layout = detected;
-        imp.dayCount = detected.days.length;
+        imp.dayMode = detected.days.includes("随時") ? "6+other" : String(detected.days.length);
         imp.startPeriod = detected.startPeriod;
         imp.endPeriod = detected.endPeriod;
         imp.candidates = window.KeikenImporter.candidatesFromGrid(result, detected);
@@ -1175,22 +1221,14 @@
       render();
       return;
     }
-    if (file.size > 20 * 1024 * 1024) {
-      state.imp.error = "20MB以内の画像を選択してください。";
-      render();
-      return;
-    }
+
     void runOCR(URL.createObjectURL(file), file.name, true);
   }
 
   async function handleTextFile(file) {
     if (!file) return;
     state.imp.error = "";
-    if (file.size > 2 * 1024 * 1024) {
-      state.imp.error = "2MB以内のテキストファイルを選択してください。";
-      render();
-      return;
-    }
+
     try {
       const bytes = await file.arrayBuffer();
       let val = new TextDecoder("utf-8").decode(bytes);
@@ -1211,16 +1249,10 @@
     const c = state.draft.courses.find((x) => x.id === state.activeCourseId);
     if (!c || !fileList || !fileList.length) return;
     const selected = Array.from(fileList);
-    if (selected.length + c.attachments.length > 5) {
-      state.fileError = "1授業につき5ファイルまで添付できます。";
-      render(true);
-      return;
-    }
     state.fileError = "";
     try {
       for (let i = 0; i < selected.length; i++) {
         const f = selected[i];
-        if (f.size > 10 * 1024 * 1024) throw new Error("1ファイル10MB以内にしてください。");
         state.uploadState = (i + 1) + "/" + selected.length + " 件をアップロード中…";
         render(true);
 
@@ -1267,8 +1299,6 @@
     if (lineInput) {
       lineInput.addEventListener("input", () => {
         state.draft.lineName = lineInput.value;
-        const btn = document.getElementById("step1-next");
-        if (btn) btn.disabled = !lineInput.value.trim();
         scheduleSync();
       });
     }
@@ -1276,11 +1306,9 @@
     if (step1Form) {
       step1Form.addEventListener("submit", (e) => {
         e.preventDefault();
-        if (state.draft.lineName.trim()) {
-          state.step = 2;
-          render();
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
+        state.step = 2;
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
     }
 
@@ -1350,7 +1378,7 @@
         imp.firstPoint = null;
         imp.layout = {
           left: fp.x, top: fp.y, right: pt.x, bottom: pt.y,
-          days: DAYS.slice(0, imp.dayCount),
+          days: imp.dayMode === "6+other" ? DAYS.slice(0, 6).concat(["随時"]) : DAYS.slice(0, Number(imp.dayMode) || 6),
           startPeriod: imp.startPeriod,
           endPeriod: imp.endPeriod,
         };
@@ -1361,7 +1389,7 @@
     }
 
     const dayCnt = document.getElementById("imp-day-count");
-    if (dayCnt) dayCnt.addEventListener("change", () => { state.imp.dayCount = Number(dayCnt.value); });
+    if (dayCnt) dayCnt.addEventListener("change", () => { state.imp.dayMode = dayCnt.value; });
     const spEl = document.getElementById("imp-start-period");
     if (spEl) spEl.addEventListener("change", () => {
       state.imp.startPeriod = Number(spEl.value);
@@ -1466,18 +1494,13 @@
         state.editing = null;
         if (ret) state.activeCourseId = ret;
         render();
-      } else if (kind === "success") { state.showSuccess = false; render(); }
+      } else if (kind === "confirm-submit") { state.confirmSubmit = false; render(); }
+      else if (kind === "success") { state.showSuccess = false; render(); }
       return;
     }
 
     const btn = target.closest("button, [data-action]");
-    if (!btn) {
-      if (state.confirmSubmit) { resetConfirmSubmit(); render(); }
-      return;
-    }
-    if (btn.dataset.action !== "submit" && state.confirmSubmit) {
-      resetConfirmSubmit();
-    }
+    if (!btn) return;
 
     if (btn.dataset.step) {
       state.step = Number(btn.dataset.step);
@@ -1581,7 +1604,7 @@
     else if (action === "regrid") {
       const imp = state.imp;
       if (imp.ocr && imp.layout) {
-        imp.layout = { ...imp.layout, days: DAYS.slice(0, imp.dayCount), startPeriod: imp.startPeriod, endPeriod: imp.endPeriod };
+        imp.layout = { ...imp.layout, days: imp.dayMode === "6+other" ? DAYS.slice(0, 6).concat(["随時"]) : DAYS.slice(0, Number(imp.dayMode) || 6), startPeriod: imp.startPeriod, endPeriod: imp.endPeriod };
         imp.candidates = window.KeikenImporter.candidatesFromGrid(imp.ocr, imp.layout);
         imp.description = "指定範囲から授業の位置を再計算しました。";
         render();
@@ -1652,6 +1675,7 @@
         id: ed.course ? ed.course.id : uniqueId(),
         name: ed.name.trim(),
         teacher: ed.teacher.trim(),
+        color: ed.course ? ed.course.color || "" : "",
         slots: uniqueSlots.length ? uniqueSlots : [{ day: "随時", period: 0 }],
         review: ed.course ? ed.course.review : blankReview(),
         attachments: ed.course ? ed.course.attachments : [],
@@ -1677,12 +1701,6 @@
       void syncNow(false);
     }
     else if (action === "next-incomplete") {
-      if (!state.draft.lineName.trim()) {
-        state.step = 1;
-        render();
-        document.getElementById("profile-line")?.focus();
-        return;
-      }
       const next = sortedCourses(state.draft.courses).find((c) => coursePercent(c) < 100);
       if (next) { state.activeCourseId = next.id; render(); }
       else if (!state.draft.courses.length) { state.step = 2; render(); }
@@ -1690,21 +1708,18 @@
     else if (action === "submit") {
       const s = stats(state.draft);
       if (!s.canSubmit || state.busySubmitting) return;
-      if (!state.confirmSubmit) {
-        state.confirmSubmit = true;
-        state.submitError = "";
-        if (confirmSubmitTimer) clearTimeout(confirmSubmitTimer);
-        confirmSubmitTimer = setTimeout(() => {
-          confirmSubmitTimer = null;
-          if (state.confirmSubmit) {
-            state.confirmSubmit = false;
-            render();
-          }
-        }, 5000);
-        render();
-        return;
-      }
-      resetConfirmSubmit();
+      state.submitError = "";
+      state.confirmSubmit = true;
+      render();
+    }
+    else if (action === "cancel-submit") {
+      state.confirmSubmit = false;
+      render();
+    }
+    else if (action === "confirm-submit") {
+      const s = stats(state.draft);
+      if (!s.canSubmit || state.busySubmitting) return;
+      state.confirmSubmit = false;
       state.submitError = "";
       state.busySubmitting = true;
       render();
@@ -1748,6 +1763,9 @@
       state.activeCourseId = null;
       state.fileError = "";
       void syncNow(false);
+      render();
+    } else if (state.confirmSubmit) {
+      state.confirmSubmit = false;
       render();
     } else if (state.showSuccess) {
       state.showSuccess = false;

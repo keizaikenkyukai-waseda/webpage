@@ -605,3 +605,10 @@ input[type="checkbox"]{appearance:auto;width:17px;height:17px;min-width:17px;mar
   .drop-zone-title{font-size:15.5px}
   .drop-zone-cta{width:100%;min-width:0}
 }
+
+/* Submit confirmation modal */
+.confirm-summary{border:1px solid var(--line);border-radius:6px;background:#f7f8fa;padding:12px 14px;display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.confirm-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
+.confirm-row span{color:var(--muted)}
+.confirm-row strong{color:var(--ink)}
+.confirm-note{font-size:13.5px;color:var(--muted);line-height:1.6}

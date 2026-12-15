@@ -12,6 +12,8 @@
     "日": "日", "日曜": "日", "日曜日": "日", "sun": "日", "sunday": "日",
     "随時": "随時", "オンデマンド": "随時", "フルオンデマンド": "随時",
     "集中": "随時", "集中講義": "随時", "od": "随時", "ondemand": "随時", "online": "随時",
+    "他": "随時", "その他": "随時", "other": "随時",
+    "od他": "随時", "od・他": "随時", "od/他": "随時", "オンデマンド他": "随時",
   };
 
   const DAY_PATTERN =
@@ -233,16 +235,34 @@
       xCenter -= xStep * minDay;
       minDay = 0;
     }
+    const yHeader = median(g.items.map(cy));
     const left = Math.max(0, xCenter - xStep * 0.5);
     const fit = Math.floor((ocr.width - left) / xStep + 0.12);
-    if (fit >= 5 && fit <= 7 && left < ocr.width * 0.3) maxDay = Math.max(maxDay, Math.min(6, minDay + fit - 1));
-    const right = Math.min(ocr.width, xCenter + (maxDay - minDay + 0.5) * xStep);
 
-    const yHeader = median(g.items.map(cy));
+    // Check if the column immediately to the right of 土 (or the last detected day) is 「他」(オンデマンド・随時)
+    const nextColIndex = maxDay + 1;
+    const expectedOtherX = xCenter + (nextColIndex - minDay) * xStep;
+    const hasOtherHeader = ocr.words.some(
+      (w) =>
+        Math.abs(cy(w) - yHeader) < yTol * 1.4 &&
+        Math.abs(cx(w) - expectedOtherX) < xStep * 0.45 &&
+        dayFrom(w.text) === "随時"
+    );
+
+    let layoutDays;
+    if (hasOtherHeader) {
+      layoutDays = DAYS.slice(minDay, maxDay + 1).concat(["随時"]);
+    } else {
+      if (fit >= 5 && fit <= 7 && left < ocr.width * 0.3) {
+        maxDay = Math.max(maxDay, Math.min(6, minDay + fit - 1));
+      }
+      layoutDays = DAYS.slice(minDay, maxDay + 1);
+    }
+    const right = Math.min(ocr.width, xCenter + (layoutDays.length - 0.5) * xStep);
     const markers = ocr.words.filter((w) => cx(w) < left + Math.min(14, xStep * 0.12) && cy(w) > yHeader + yTol && periodFrom(w.text));
     const seenPeriods = new Set();
     const aligned = markers
-      .sort((a, b) => cx(a) - cx(b))
+      .sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0) || cx(a) - cx(b))
       .filter((w) => {
         const p = periodFrom(w.text);
         if (seenPeriods.has(p)) return false;
@@ -264,7 +284,7 @@
     const top = Math.max(yHeader + yTol, yCenter - yStep * 0.5);
     const bottom = Math.min(ocr.height, yCenter + (endPeriod - startPeriod + 0.5) * yStep);
     if (bottom - top < yStep * 0.7 * (endPeriod - startPeriod + 1)) return null;
-    return { left, right, top, bottom, days: DAYS.slice(minDay, maxDay + 1), startPeriod, endPeriod };
+    return { left, right, top, bottom, days: layoutDays, startPeriod, endPeriod };
   }
 
   function joinWords(words) {
@@ -280,14 +300,98 @@
     return output.replace(/[\s]+/g, " ").trim();
   }
 
+  const isRoomLine = (s) => {
+    const t = norm(s);
+    if (!t) return false;
+    return (
+      /^(?:教室|場所|校舎|号館|単位|科目コード|Room)\s*[:：]/i.test(t) ||
+      /^\d{1,3}号(?:館)?/.test(t) ||
+      /^館\s*[-−ー–]\s*\d/.test(t) ||
+      /^(?:\d{2}\s*[:：]\s*)?\d{1,3}[A-Za-z]?\s*[-−ー–]\s*(?:[A-Za-z]{0,2}\d{1,4}|\d{1,2}F)(?:[\s/／(（教室号館\-−ー–]|$)/i.test(t) ||
+      /^[（(]?(?:演習室|教室|講義室|実験室|教育実|講堂|地下|別館|号館|コンピュータ|AV教室|PC室)/.test(t) ||
+      /^\d{1,2}\s*[（(](?:演習室|教育実|講義室|実験室)/.test(t) ||
+      /^(?:東伏見|上井草|戸山|所沢)(?:スポーツ|体育|アリーナ|グラウンド)/.test(t) ||
+      /^(?:スポーツホール|体育館|アリーナ|グラウンド|プール|道場|武道場)/.test(t)
+    );
+  };
+
   const isNoise = (s) =>
     !s ||
-    /^[\s\d:：.\-ー/]+$/.test(s) ||
-    /^(?:[1-7](?:限|時限)|空き|空欄|未登録|授業なし)$/.test(s) ||
-    /^(?:教室|場所|校舎|号館|単位|科目コード|Room)\s*[:：]/i.test(s) ||
-    /^\d{1,2}号館/.test(s) ||
-    /^\d{1,3}[-−]\d{2,4}$/.test(s) ||
+    /^[\s\d:：.\-ー–/|｜\[\]()（）~〜～▼▲▽△+＋]+$/.test(s) ||
+    /^(?:[1-7](?:限|時限)|空き|空欄|未登録|授業なし|ホーム|シラバス|ニュース|サークル|学割|マイペ.*|時間割|課題|予定|最新情報|サークル応援枠|Google|AD|Ad|PR|広告)$/i.test(s) ||
+    isRoomLine(s) ||
     !!dayFrom(s);
+
+  function joinTitleLines(lines) {
+    let out = "";
+    for (const part of lines) {
+      const s = norm(part);
+      if (!s) continue;
+      if (!out) { out = s; continue; }
+      const last = out.slice(-1);
+      const first = s[0];
+      // Join ASCII words cleanly (avoid splitting a wrapped English word like "Semina" + "r", add space before new capitalized word)
+      if (/[a-zA-Z0-9)]/.test(last) && /^[A-Z(]/.test(first)) out += " " + s;
+      else out += s;
+    }
+    return out.replace(/\s+/g, " ").replace(/\s+0$/, "").trim();
+  }
+
+  function rgbToHex(r, g, b) {
+    const h = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    return "#" + h(r) + h(g) + h(b);
+  }
+
+  function sampleCellColor(ocr, x0, y0, x1, y1) {
+    if (!ocr || !ocr.pixels || !ocr.pixelWidth || !ocr.pixelHeight || !ocr.width || !ocr.height) return "";
+    const sx = ocr.pixelWidth / ocr.width;
+    const sy = ocr.pixelHeight / ocr.height;
+    const px0 = Math.max(0, Math.floor((x0 + (x1 - x0) * 0.12) * sx));
+    const px1 = Math.min(ocr.pixelWidth - 1, Math.ceil((x1 - (x1 - x0) * 0.12) * sx));
+    const py0 = Math.max(0, Math.floor((y0 + (y1 - y0) * 0.10) * sy));
+    // Focus on upper 65% of the cell to avoid white classroom boxes at the bottom
+    const py1 = Math.min(ocr.pixelHeight - 1, Math.ceil((y0 + (y1 - y0) * 0.68) * sy));
+    if (px1 <= px0 || py1 <= py0) return "";
+
+    const data = ocr.pixels;
+    const pw = ocr.pixelWidth;
+    const stepX = Math.max(1, Math.floor((px1 - px0) / 14));
+    const stepY = Math.max(1, Math.floor((py1 - py0) / 14));
+    const colored = [];
+    const lightNeutral = [];
+
+    for (let y = py0; y <= py1; y += stepY) {
+      for (let x = px0; x <= px1; x += stepX) {
+        const idx = (y * pw + x) * 4;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const sat = max - min;
+        // Skip dark text & dark-mode empty background
+        if (lum < 75) continue;
+        // Skip pure white card borders / classroom boxes
+        if (lum > 246 && sat < 10) continue;
+        if (sat >= 16) colored.push([r, g, b]);
+        else if (lum >= 165 && lum <= 242) lightNeutral.push([r, g, b]);
+      }
+    }
+
+    const pool = colored.length >= 6 ? colored : lightNeutral;
+    if (!pool.length) return "";
+    let r = median(pool.map((p) => p[0]));
+    let g = median(pool.map((p) => p[1]));
+    let b = median(pool.map((p) => p[2]));
+
+    // Ensure dark text remains readable if a deep color was sampled
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum < 155) {
+      const mix = (175 - lum) / (255 - lum);
+      r = r + (255 - r) * mix;
+      g = g + (255 - g) * mix;
+      b = b + (255 - b) * mix;
+    }
+    return rgbToHex(r, g, b);
+  }
 
   function candidatesFromGrid(ocr, layout) {
     const rows = layout.endPeriod - layout.startPeriod + 1, cols = layout.days.length;
@@ -316,21 +420,102 @@
           else lines.push([w]);
         }
         const raw = lines.map(joinWords).filter(Boolean);
-        const clean = raw.filter((s) => !isNoise(s));
-        const nameLines = clean.filter((s) => !/^(担当教員|担当|教員)\s*[:：]/.test(s));
-        if (!nameLines.length) continue;
-        let name = nameLines[0];
-        let teacher = (clean.find((s) => /^(担当教員|担当|教員)\s*[:：]/.test(s)) || "").replace(/^(担当教員|担当|教員)\s*[:：]\s*/, "");
-        if (name.length < 5 && nameLines.length > 1 && nameLines[1].length > 2 && !/先生$|教授$/.test(nameLines[1])) {
-          name += nameLines[1];
+        let teacher = (raw.find((s) => /^(担当教員|担当|教員)\s*[:：]/.test(s)) || "").replace(/^(担当教員|担当|教員)\s*[:：]\s*/, "");
+
+        // Collect wrapped title lines from top until a room/footer/teacher line appears
+        const titleLines = [];
+        for (const line of raw) {
+          if (/^(担当教員|担当|教員)\s*[:：]/.test(line)) break;
+          if (isRoomLine(line)) break;
+          if (isNoise(line)) continue;
+          if (/先生$|教授$/.test(line) && titleLines.length > 0) {
+            if (!teacher) teacher = line;
+            break;
+          }
+          titleLines.push(line);
         }
+        if (!titleLines.length) continue;
+
+        let name = joinTitleLines(titleLines);
         const explicit = courseBits(name);
         name = explicit.name;
         teacher = teacher || explicit.teacher;
         if (name.length < 2) continue;
-        candidates.push({ day: layout.days[col], period: layout.startPeriod + row, name: name.slice(0, 240), teacher, raw: raw.join("\n") });
+
+        const day = layout.days[col];
+        const period = day === "随時" ? 0 : layout.startPeriod + row;
+        const cLeft = layout.left + col * cellWidth;
+        const cTop = layout.top + row * cellHeight;
+        const color = sampleCellColor(ocr, cLeft, cTop, cLeft + cellWidth, cTop + cellHeight);
+        candidates.push({ day, period, name: name.slice(0, 240), teacher, color, raw: raw.join("\n") });
       }
     }
+
+    // Also detect below-grid 「オンデマンド」 heading OR left-margin 「OD」 row (WasedaTime-style apps)
+    const odHeading = ocr.words
+      .filter(
+        (w) =>
+          cy(w) >= layout.bottom - cellHeight * 0.15 &&
+          cy(w) <= layout.bottom + cellHeight * 1.25 &&
+          /^(?:(?:フル)?オンデマンド(?:授業)?|随時|集中講義|OD|OD他)$/i.test(norm(w.text).replace(/\s+/g, ""))
+      )
+      .sort((a, b) => cy(a) - cy(b))[0];
+
+    if (odHeading) {
+      const isLeftRowLabel =
+        cx(odHeading) < layout.left + cellWidth * 0.15 &&
+        /^(?:OD|OD他|随時|他)$/i.test(norm(odHeading.text).replace(/\s+/g, ""));
+      const bandTop = isLeftRowLabel ? Math.max(layout.bottom - 4, cy(odHeading) - cellHeight * 0.52) : odHeading.y1;
+      let bandBottom = Math.min(
+        ocr.height,
+        isLeftRowLabel ? cy(odHeading) + cellHeight * 0.52 : bandTop + cellHeight * 0.65
+      );
+      // Stop above any footer/banner headings if detected
+      const stopper = ocr.words
+        .filter(
+          (w) =>
+            cy(w) > bandTop + 10 &&
+            /^(?:最新情報|サークル応援枠|登録単位数|時間割|課題|予定|ホーム|シラバス|スケジュール)$/.test(norm(w.text))
+        )
+        .sort((a, b) => cy(a) - cy(b))[0];
+      if (stopper) bandBottom = Math.min(bandBottom, stopper.y0 - 4);
+
+      const odCols = Array.from({ length: cols }, () => []);
+      for (const w of ocr.words) {
+        const x = cx(w), y = cy(w);
+        if (y <= bandTop || y >= bandBottom) continue;
+        if (x < layout.left - cellWidth * 0.5 || x >= layout.right + cellWidth * 0.25) continue;
+        const col = Math.max(0, Math.min(cols - 1, Math.floor((x - layout.left) / cellWidth)));
+        odCols[col].push(w);
+      }
+      for (let col = 0; col < cols; col++) {
+        const words = odCols[col];
+        if (!words.length) continue;
+        const lines = [];
+        const typicalHeight = median(words.map((w) => w.y1 - w.y0)) || 12;
+        for (const w of words.sort((a, b) => cy(a) - cy(b) || a.x0 - b.x0)) {
+          const found = lines.find(
+            (l) => Math.abs(cy(l[0]) - cy(w)) < typicalHeight * 0.6 || (l[0].line === w.line && Math.abs(cy(l[0]) - cy(w)) < typicalHeight * 0.9)
+          );
+          if (found) found.push(w);
+          else lines.push([w]);
+        }
+        const raw = lines.map(joinWords).filter(Boolean);
+        const titleLines = [];
+        for (const line of raw) {
+          if (isRoomLine(line)) break;
+          if (isNoise(line)) continue;
+          titleLines.push(line);
+        }
+        if (!titleLines.length) continue;
+        const name = joinTitleLines(titleLines);
+        if (name.length < 2) continue;
+        const cLeft = layout.left + col * cellWidth;
+        const color = sampleCellColor(ocr, cLeft, bandTop, cLeft + cellWidth, bandBottom);
+        candidates.push({ day: "随時", period: 0, name: name.slice(0, 240), teacher: "", color, raw: raw.join("\n") });
+      }
+    }
+
     return dedupe(candidates);
   }
 
@@ -419,7 +604,19 @@
             }
           }
         }
-        return { text: data.text || "", words, width: canvas.width, height: canvas.height };
+        const sampleScale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
+        const pw = Math.max(1, Math.round(canvas.width * sampleScale));
+        const ph = Math.max(1, Math.round(canvas.height * sampleScale));
+        const sc = document.createElement("canvas");
+        sc.width = pw;
+        sc.height = ph;
+        const sctx = sc.getContext("2d");
+        let pixels = null;
+        if (sctx) {
+          sctx.drawImage(canvas, 0, 0, pw, ph);
+          try { pixels = sctx.getImageData(0, 0, pw, ph).data; } catch (_) {}
+        }
+        return { text: data.text || "", words, width: canvas.width, height: canvas.height, pixels, pixelWidth: pw, pixelHeight: ph };
       })();
       const timer = new Promise((_, reject) => {
         timeout = setTimeout(() => {
