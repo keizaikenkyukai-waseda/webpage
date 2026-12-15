@@ -539,7 +539,7 @@
               : "ここをタップして画像を選択、またはドラッグ＆ドロップ（PNG・JPEGなど）") +
           "</p>" +
           '<span class="primary-button drop-zone-cta">' + (imp.img ? "画像を選び直す" : "時間割の画像を選ぶ") + "</span>" +
-          '<small class="drop-zone-note">画像は外部に送信されず、お使いの端末内で文字を読み取ります。</small>' +
+          '<small class="drop-zone-note">時間割の授業名と曜日・時限を自動で読み取ります（読み取り後に確認・修正できます）。</small>' +
         "</div>";
 
       if (imp.reading) {
@@ -1149,6 +1149,30 @@
   }
 
   /* ---------- OCR & Import Actions ---------- */
+  function imageToResizedBase64(src, maxSide) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { reject(new Error("画像変換に失敗しました。")); return; }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+        const idx = dataUrl.indexOf(",");
+        resolve({ mime: "image/jpeg", base64: idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl });
+      };
+      img.onerror = () => reject(new Error("画像を読み込めませんでした。"));
+      img.src = src;
+    });
+  }
+
   async function runOCR(src, name, isObjectURL) {
     const imp = state.imp;
     if (imp.abort) imp.abort.abort();
@@ -1172,6 +1196,41 @@
     render();
 
     try {
+      // 1. GAS + Gemini API が有効なら高精度AI読み取りを優先
+      if (GAS_ENDPOINT) {
+        try {
+          imp.stage = "AIで時間割を読み取り中";
+          imp.progress = 35;
+          render();
+          const encoded = await imageToResizedBase64(src, 1600);
+          if (ctrl.signal.aborted) return;
+          imp.progress = 65;
+          render();
+          const aiRes = await postGas({
+            action: "ocr_timetable",
+            mime: encoded.mime,
+            base64: encoded.base64,
+          });
+          if (ctrl.signal.aborted) return;
+          if (aiRes && aiRes.ok && Array.isArray(aiRes.courses)) {
+            imp.progress = 100;
+            imp.stage = "読み取り完了";
+            imp.candidates = aiRes.courses;
+            imp.description = imp.candidates.length
+              ? "AIで " + imp.candidates.length + " 件の授業を読み取りました。内容を確認し、必要に応じて修正してください。"
+              : "授業を検出できませんでした。別の画像を選ぶか、スキップして手入力してください。";
+            return;
+          }
+        } catch (aiErr) {
+          if (ctrl.signal.aborted) return;
+          // APIキー未設定や一時エラー時はローカルOCRに自動フォールバック
+          imp.stage = "端末内OCRに切り替えて読み取り中";
+          imp.progress = 10;
+          render();
+        }
+      }
+
+      // 2. フォールバック: ブラウザ内OCR (Tesseract.js)
       const result = await window.KeikenImporter.recognizeImage(
         src,
         (x) => {
