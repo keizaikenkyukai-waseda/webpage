@@ -28,7 +28,8 @@
     { key: "credit", label: "単位に関して", short: "単位", low: "取りにくい", high: "取りやすい" },
     { key: "grade", label: "成績に関して", short: "成績", low: "良い成績を取りにくい", high: "良い成績を取りやすい" },
   ];
-  const REQUIRED_PER_COURSE = 9;
+  const LIKERT_OPTIONAL_INDICES = new Set([3]); // 「先生が優しい」は任意
+  const REQUIRED_PER_COURSE = 8;
   const EXAMPLE_TEXT =
     "月2 ミクロ経済学入門\n火1 線形代数入門\n水3 経済数学入門\n木2 日本経済論\n金4 ゲーム理論入門\nオンデマンド 政治の世界";
   const EXAMPLE_CSV =
@@ -87,12 +88,15 @@
   }
 
   function completeCount(r) {
+    const reqLikert = (r.likert || []).filter(
+      (x, idx) => !LIKERT_OPTIONAL_INDICES.has(idx) && typeof x === "number" && x >= 0 && x < SCALE.length
+    ).length;
     return (
       Number(rateDone(r.content)) +
       Number(rateDone(r.credit)) +
       Number(rateDone(r.grade)) +
       Number(r.methodsNone || (r.methods && r.methods.length > 0)) +
-      (r.likert || []).filter((x) => typeof x === "number" && x >= 0 && x < SCALE.length).length
+      reqLikert
     );
   }
 
@@ -105,13 +109,15 @@
     const commonDone = Number(draft.lineName.trim().length > 0);
     const required = draft.courses.length * REQUIRED_PER_COURSE + 1;
     const done = courseDone + commonDone;
+    const finished = draft.courses.filter((c) => completeCount(c.review) === REQUIRED_PER_COURSE).length;
     return {
       done,
       required,
       percent: draft.courses.length ? Math.floor((100 * done) / required) : 0,
-      finished: draft.courses.filter((c) => completeCount(c.review) === REQUIRED_PER_COURSE).length,
+      finished,
       total: draft.courses.length,
-      canSubmit: draft.courses.length > 0 && done === required,
+      canSubmit: commonDone === 1 && finished >= 1,
+      allFinished: draft.courses.length > 0 && done === required,
       commonDone,
     };
   }
@@ -200,6 +206,7 @@
     syncStatus: GAS_ENDPOINT ? "idle" : "local", // idle | pending | saving | saved | offline | local
     syncError: "",
     busySubmitting: false,
+    confirmSubmit: false,
     uploadState: "",
     fileError: "",
     // Import panel state (Section 2)
@@ -241,6 +248,12 @@
 
   let syncTimer = null;
   let syncInFlight = null;
+  let confirmSubmitTimer = null;
+
+  function resetConfirmSubmit() {
+    if (confirmSubmitTimer) { clearTimeout(confirmSubmitTimer); confirmSubmitTimer = null; }
+    state.confirmSubmit = false;
+  }
 
   function buildSyncPayload(action) {
     const s = stats(state.draft);
@@ -433,7 +446,7 @@
     const steps = [
       { id: 1, title: "LINE名", done: hasLine },
       { id: 2, title: "時間割の取り込み", done: state.draft.courses.length > 0 },
-      { id: 3, title: "授業評価", done: s.canSubmit },
+      { id: 3, title: "授業評価", done: !!state.draft.submittedAt || s.allFinished },
     ];
     return (
       '<nav class="step-nav" aria-label="回答ステップ">' +
@@ -486,28 +499,28 @@
     const validCount = imp.candidates.filter((c) => c.name.trim()).length;
     const existing = state.draft.courses.length;
 
-    let body =
-      '<div class="segmented import-tabs">' +
-        '<button type="button" class="' + (imp.mode === "image" ? "active" : "") + '" data-imp-mode="image">画像（スクショ）</button>' +
-        '<button type="button" class="' + (imp.mode === "text" ? "active" : "") + '" data-imp-mode="text">テキスト・CSV</button>' +
-      "</div>";
-
+    let body = "";
     if (imp.mode === "image") {
       body +=
         '<input id="imp-image-input" type="file" accept="image/*" hidden />' +
-        '<div class="drop-zone" id="imp-drop-zone">' +
-          "<div>" +
-            "<strong>" + esc(imp.imgName || "時間割のスクリーンショットをアップロード") + "</strong>" +
-            "<p>PNG・JPEGなど（20MBまで）。画像は外部送信されず端末内で読み取ります。</p>" +
+        '<div class="drop-zone drop-zone-hero' + (imp.img ? " has-image" : "") + '" id="imp-drop-zone" role="button" tabindex="0" data-action="pick-image">' +
+          '<div class="drop-zone-icon" aria-hidden="true">' +
+            '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+              '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>' +
+              '<circle cx="8.5" cy="8.5" r="1.5"></circle>' +
+              '<polyline points="21 15 16 10 5 21"></polyline>' +
+            "</svg>" +
           "</div>" +
-          '<button type="button" class="primary-button" data-action="pick-image">' + (imp.img ? "画像を選び直す" : "画像を選ぶ") + "</button>" +
+          '<strong class="drop-zone-title">' + esc(imp.imgName || "時間割のスクリーンショットをアップロード") + "</strong>" +
+          '<p class="drop-zone-sub">' +
+            (imp.img
+              ? "別の画像に変える場合はここをタップまたはドロップしてください"
+              : "ここをタップして画像を選択、またはドラッグ＆ドロップ（PNG・JPEG / 20MBまで）") +
+          "</p>" +
+          '<span class="primary-button drop-zone-cta">' + (imp.img ? "画像を選び直す" : "時間割の画像を選ぶ") + "</span>" +
+          '<small class="drop-zone-note">画像は外部に送信されず、お使いの端末内で文字を読み取ります。</small>' +
         "</div>";
 
-      if (!imp.img) {
-        body +=
-          '<div class="import-hint"><span>動作を試す場合：</span>' +
-          '<button type="button" class="text-button" data-action="sample-image">サンプル画像で試す</button></div>';
-      }
       if (imp.reading) {
         body +=
           '<div class="ocr-progress">' +
@@ -577,14 +590,12 @@
     } else {
       body +=
         '<div class="text-import-top">' +
-          "<p>「曜日・時限・授業名」のテキスト、CSV、表計算ソフトからコピーした表を取り込めます。</p>" +
-          '<button type="button" class="secondary-button" data-action="pick-text-file">ファイルを選ぶ</button>' +
-          '<input id="imp-text-file" type="file" accept=".txt,.tsv,.csv,text/plain,text/csv,text/tab-separated-values" hidden />' +
+          "<p>読み取ったテキストを修正して再取り込みできます。</p>" +
+          '<button type="button" class="text-button" data-imp-mode="image">← 画像取り込みに戻る</button>' +
         "</div>" +
         '<textarea id="imp-textarea" class="import-textarea" rows="6" placeholder="' + esc(EXAMPLE_TEXT) + '">' + esc(imp.text) + "</textarea>" +
         '<div class="text-import-actions">' +
-          '<div><button type="button" class="text-button" data-action="fill-example-text">テキスト例</button>' +
-          '<button type="button" class="text-button" data-action="fill-example-csv">CSV例</button></div>' +
+          "<span></span>" +
           '<button type="button" id="imp-parse-btn" class="primary-button"' + (imp.text.trim() ? "" : " disabled") + ' data-action="parse-text">読み取る</button>' +
         "</div>";
     }
@@ -624,26 +635,28 @@
         "</section>";
     }
 
+    const skipBelow =
+      '<div class="skip-only-wrap">' +
+        '<button type="button" class="secondary-button skip-only-button" data-step="3">' +
+          (existing > 0 ? "スキップしてアンケートへ進む（登録済み " + existing + " 授業） →" : "スキップして手入力する →") +
+        "</button>" +
+      "</div>";
+
     return (
       '<section class="panel form-section-panel">' +
         '<div class="form-section-head">' +
           '<span class="step-label">セクション 2 / 3</span>' +
           "<h2>時間割の取り込み</h2>" +
-          "<p>時間割のスクリーンショットを読み込むと、授業をまとめて登録できます。画像がない場合はスキップして手入力できます。</p>" +
-        "</div>" +
-        '<div class="skip-bar">' +
-          "<span>" + (existing > 0 ? "現在 " + existing + " 授業が登録済みです。" : "画像がない・手入力したい場合") + "</span>" +
-          '<button type="button" class="secondary-button skip-button" data-step="3">' +
-            (existing > 0 ? "このままアンケートへ進む →" : "スキップして手入力する →") +
-          "</button>" +
+          "<p>時間割のスクリーンショットをアップロードすると、授業をまとめて登録できます。</p>" +
         "</div>" +
         body +
+        skipBelow +
         '<div class="form-section-footer">' +
           '<button type="button" class="secondary-button" data-step="1">← LINE名に戻る</button>' +
           '<div class="form-section-footer-right">' +
             (validCount > 0
               ? '<button type="button" class="primary-button" id="imp-apply-btn"' + (imp.reading ? " disabled" : "") + ' data-action="apply-import">' + validCount + "件を取り込んで次へ →</button>"
-              : '<button type="button" class="text-button" data-step="3">' + (existing > 0 ? "アンケートへ進む →" : "スキップして手入力へ →") + "</button>") +
+              : "") +
           "</div>" +
         "</div>" +
       "</section>"
@@ -813,6 +826,31 @@
     if (state.step !== 3) return "";
     const s = stats(state.draft);
     const submitted = !!state.draft.submittedAt && state.draft.submittedHash === draftHash();
+    const armed = state.confirmSubmit && s.canSubmit && !state.busySubmitting && !submitted;
+
+    let hintText = "";
+    if (armed) {
+      hintText = "確認：もう一度押すと " + s.finished + " 授業分の回答を送信します。";
+    } else if (!s.commonDone) {
+      hintText = "先にLINE名を入力してください。";
+    } else if (s.canSubmit) {
+      hintText = s.allFinished
+        ? "すべての必須項目が入力されました（誤送信防止のため2回押して送信）。"
+        : s.finished + " / " + s.total + " 授業が完了しています（誤送信防止のため2回押して送信）。";
+    } else {
+      hintText = "1授業以上の必須8項目を回答すると送信できます。";
+    }
+
+    const sendLabel = state.busySubmitting
+      ? "送信中…"
+      : submitted
+      ? "提出済み"
+      : armed
+      ? "もう一度押して送信確定"
+      : state.draft.submittedAt
+      ? "再提出する（2回押し）"
+      : "送信する（2回押し）";
+
     return (
       '<footer class="submit-dock"><div class="submit-inner">' +
         (state.submitError ? '<div class="notice error-notice" role="alert"><span>' + esc(state.submitError) + "</span></div>" : "") +
@@ -830,13 +868,13 @@
             (submitted
               ? '<span class="submitted-note">✓ 提出済み · ' + esc(String(state.draft.submittedAt).slice(0, 16)) + "</span>"
               : '<span class="save-indicator save-' + state.syncStatus + ' compact" data-sync-indicator data-compact>' + syncLabelHTML(true) + "</span>" +
-                '<span class="submit-secondary-text">' + (s.canSubmit ? "すべての必須項目が入力されました。" : "LINE名と各授業の必須9項目で計算されます。") + "</span>") +
+                '<span class="submit-secondary-text' + (armed ? " is-armed" : "") + '">' + esc(hintText) + "</span>") +
           "</div>" +
           '<div class="submit-button-group">' +
-            (!s.canSubmit ? '<button type="button" class="secondary-button next-blank" data-action="next-incomplete">未回答を入力</button>' : "") +
-            '<button type="button" class="primary-button send-button' + (submitted ? " already-sent" : "") + '" data-action="submit"' +
+            (!s.allFinished ? '<button type="button" class="secondary-button next-blank" data-action="next-incomplete">未回答を入力</button>' : "") +
+            '<button type="button" class="primary-button send-button' + (submitted ? " already-sent" : "") + (armed ? " confirm-armed" : "") + '" data-action="submit"' +
               (!s.canSubmit || state.busySubmitting || submitted ? " disabled" : "") + ">" +
-              (state.busySubmitting ? "送信中…" : submitted ? "提出済み" : state.draft.submittedAt ? "再提出する" : "送信する") +
+              sendLabel +
             "</button>" +
           "</div>" +
         "</div>" +
@@ -911,7 +949,9 @@
             '<section class="question-section">' +
               '<div class="question-section-heading"><h3>以下の中で、もっともよく当てはまるものをお答えください！</h3><p>左が「そう思わない」、右が「そう思う」です。各項目1つずつ選んでください。</p></div>' +
               LIKERT.map((q, i) =>
-                '<fieldset class="likert-question"><legend>' + esc(q) + ' <span class="required-badge">必須</span></legend>' +
+                '<fieldset class="likert-question"><legend>' + esc(q) + ' ' +
+                  (LIKERT_OPTIONAL_INDICES.has(i) ? '<span class="optional-badge">任意</span>' : '<span class="required-badge">必須</span>') +
+                  '</legend>' +
                   '<div class="likert-options">' +
                     SCALE_DISPLAY_ORDER.map((j) =>
                       '<button type="button" class="' + (r.likert[i] === j ? "chosen" : "") + '" data-likert-q="' + i + '" data-likert-v="' + j + '">' + SCALE[j] + "</button>"
@@ -935,7 +975,7 @@
               "</label>" +
               '<div class="field-label text-question">' +
                 '<span>【試験対策用】良ければ、授業のスライドや、メモやノートやプリントなどを写真にして送ってください！ <span class="optional-badge">任意</span></span>' +
-                '<p class="file-disclaimer">権利者の許可がある資料のみ添付してください。個人情報や配布禁止の資料は含めないでください。運営者のGoogleドライブに保存されます。</p>' +
+                '<p class="file-disclaimer">先生から配布しないでと言った資料を含めるのはなるべく控えてください</p>' +
                 '<input id="rv-file-input" type="file" hidden multiple accept="image/*,application/pdf,.pdf" />' +
                 '<button type="button" class="attachment-upload" data-action="pick-material"' + (state.uploadState || files.length >= 5 ? " disabled" : "") + ">" +
                   "<span><strong>" + esc(state.uploadState || "資料を添付する") + "</strong><small>画像・PDF / 1件10MB以内・最大5件</small></span>" +
@@ -1021,7 +1061,7 @@
           '<header class="modal-header"><div><h2>提出が完了しました</h2><p>ご協力ありがとうございます。</p></div>' +
           '<button type="button" class="icon-button modal-close" data-action="close-success">✕</button></header>' +
           '<div class="modal-content"><div class="submission-success">' +
-            "<strong>" + s.total + "授業の評価を提出しました。</strong>" +
+            "<strong>" + s.finished + "授業の評価を提出しました。</strong>" +
             "<p>" + (GAS_ENDPOINT ? "回答は運営者のスプレッドシートに保存されています。あとから内容を編集して再提出することもできます。" : "ローカルお試しモードでの送信が完了しました。") + "</p>" +
           "</div></div>" +
           '<footer class="modal-footer"><button type="button" class="primary-button" data-action="close-success">時間割に戻る</button></footer>' +
@@ -1261,6 +1301,12 @@
         dropZone.classList.remove("dragging");
         handleImageFile(e.dataTransfer && e.dataTransfer.files[0]);
       });
+      dropZone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          document.getElementById("imp-image-input")?.click();
+        }
+      });
     }
     const textFile = document.getElementById("imp-text-file");
     if (textFile) {
@@ -1424,8 +1470,14 @@
       return;
     }
 
-    const btn = target.closest("button");
-    if (!btn) return;
+    const btn = target.closest("button, [data-action]");
+    if (!btn) {
+      if (state.confirmSubmit) { resetConfirmSubmit(); render(); }
+      return;
+    }
+    if (btn.dataset.action !== "submit" && state.confirmSubmit) {
+      resetConfirmSubmit();
+    }
 
     if (btn.dataset.step) {
       state.step = Number(btn.dataset.step);
@@ -1636,6 +1688,23 @@
       else if (!state.draft.courses.length) { state.step = 2; render(); }
     }
     else if (action === "submit") {
+      const s = stats(state.draft);
+      if (!s.canSubmit || state.busySubmitting) return;
+      if (!state.confirmSubmit) {
+        state.confirmSubmit = true;
+        state.submitError = "";
+        if (confirmSubmitTimer) clearTimeout(confirmSubmitTimer);
+        confirmSubmitTimer = setTimeout(() => {
+          confirmSubmitTimer = null;
+          if (state.confirmSubmit) {
+            state.confirmSubmit = false;
+            render();
+          }
+        }, 5000);
+        render();
+        return;
+      }
+      resetConfirmSubmit();
       state.submitError = "";
       state.busySubmitting = true;
       render();

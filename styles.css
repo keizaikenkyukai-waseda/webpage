@@ -581,3 +581,27 @@ input[type="checkbox"]{appearance:auto;width:17px;height:17px;min-width:17px;mar
   .overall-count{display:none}
   .rating-stars{gap:4px}
 }
+
+/* Hero image upload & skip-only layout (Section 2) */
+.drop-zone-hero{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;min-height:230px;padding:32px 20px;border:2px dashed var(--line-strong);border-radius:8px;background:#f9fafb;cursor:pointer;transition:background-color .14s,border-color .14s}
+.drop-zone-hero:hover,.drop-zone-hero.dragging{background:var(--brand-soft);border-color:var(--brand)}
+.drop-zone-hero.has-image{min-height:150px;padding:20px 16px}
+.drop-zone-icon{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:10px;background:#eef3f8;color:var(--brand)}
+.drop-zone-title{font-size:17px;font-weight:700;color:var(--ink)}
+.drop-zone-sub{font-size:13.5px;color:var(--muted);margin:0;max-width:440px}
+.drop-zone-cta{margin-top:6px;min-width:200px;min-height:44px;font-size:15px}
+.drop-zone-note{font-size:12px;color:#7a838d;margin-top:2px}
+.skip-only-wrap{margin-top:14px}
+.skip-only-button{width:100%;min-height:44px;font-size:14px}
+
+/* Double-click (2-tap) submit confirmation */
+.send-button{touch-action:manipulation}
+.send-button.confirm-armed{background:#b45309;border-color:#92400e;color:#fff}
+.send-button.confirm-armed:not(:disabled):hover{background:#92400e}
+.submit-secondary-text.is-armed{color:#92400e;font-weight:600}
+
+@media(max-width:690px){
+  .drop-zone-hero{min-height:210px;padding:26px 14px}
+  .drop-zone-title{font-size:15.5px}
+  .drop-zone-cta{width:100%;min-width:0}
+}
