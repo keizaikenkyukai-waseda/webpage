@@ -7,7 +7,7 @@
   const SCALE = ["そう思う", "ややそう思う", "どちらともいえない", "あまりそう思わない", "そう思わない"];
   const SCALE_DISPLAY_ORDER = [4, 3, 2, 1, 0];
   const AI_USAGE_SCALE = ["使えない", "どちらかといえば使えない", "どちらともいえない", "どちらかといえば使える", "使える"];
-  const TEXTBOOK_OPTIONS = ["必須", "あると便利", "買わなくてOK"];
+  const TEXTBOOK_OPTIONS = ["買わなくてOK", "あると便利", "必須"];
   const ATTEND_FREQ = ["毎回", "時々"];
   const ATTEND_WAYS = ["点呼", "出席カード", "パスワード入力", "リアペ・提出物", "動画視聴", "その他"];
   const TASK_FREQ = ["毎回", "時々"];
@@ -15,8 +15,13 @@
   const EXAM_MODE = ["教場（対面）", "オンライン"];
   const EXAM_REF = ["参照可", "参照不可"];
   const EXAM_FORMATS = ["論述", "選択・穴埋め", "計算", "口頭・実技", "その他"];
-  const REPORT_TIMING = ["中間", "期末", "通常課題"];
-  const REPORT_LENGTH = ["短め", "普通", "長め"];
+  const REPORT_TIMING = ["通常課題", "中間", "期末"];
+  const REPORT_LENGTH = [
+    "短め（〜200字 / 〜100 words）",
+    "普通（200〜600字 / 100〜300 words）",
+    "長い（600〜3,000字 / 300〜1,500 words）",
+    "とても長い（3,000字〜 / 1,500 words〜）",
+  ];
   const PRESENT_TYPES = ["個人プレゼン", "グループプレゼン", "ディスカッション・GW"];
   const LIKERT = [
     "内容が面白い",
@@ -36,13 +41,56 @@
     "その他",
   ];
   const RATINGS = [
-    { key: "content", label: "授業の内容に関して", short: "内容", low: "満足していない", high: "とても満足" },
-    { key: "credit", label: "単位に関して", short: "単位", low: "取りにくい", high: "取りやすい" },
-    { key: "grade", label: "成績に関して", short: "成績", low: "良い成績を取りにくい", high: "良い成績を取りやすい" },
+    {
+      key: "content",
+      label: "授業の内容に関して",
+      short: "内容",
+      low: "退屈・学びが少ない",
+      mid: "普通",
+      high: "面白い・学びが大きい",
+      guide: {
+        1: "退屈・学びが少ない",
+        2: "やや物足りない",
+        3: "普通",
+        4: "面白い・ためになる",
+        5: "とても満足・おすすめ",
+      },
+    },
+    {
+      key: "credit",
+      label: "単位に関して",
+      short: "単位",
+      low: "かなり厳しい",
+      mid: "普通",
+      high: "楽単",
+      guide: {
+        1: "かなり厳しい（落単多め）",
+        2: "やや厳しい",
+        3: "普通（やれば取れる）",
+        4: "取りやすい",
+        5: "楽単（まず落とさない）",
+      },
+    },
+    {
+      key: "grade",
+      label: "成績に関して",
+      short: "成績",
+      low: "かなり辛い",
+      mid: "普通",
+      high: "かなり甘い",
+      guide: {
+        1: "かなり辛い（C多め）",
+        2: "やや辛い",
+        3: "普通",
+        4: "良い成績が狙いやすい",
+        5: "かなり甘い（A+・A狙いやすい）",
+      },
+    },
   ];
+  const VISIBLE_LIKERT_INDICES = [1, 2, 3, 4]; // index 0「内容が面白い」は非表示（GAS列互換のため配列長は維持）
   const LIKERT_OPTIONAL_INDICES = new Set([3]); // 「先生が優しい」は任意
-  const REQUIRED_LIKERT_INDICES = [0, 1, 2, 4];
-  const REQUIRED_PER_COURSE = 8;
+  const REQUIRED_LIKERT_INDICES = [1, 2, 4];
+  const REQUIRED_PER_COURSE = 7;
   const EXAMPLE_TEXT =
     "月2 ミクロ経済学入門\n火1 線形代数入門\n水3 経済数学入門\n木2 日本経済論\n金4 ゲーム理論入門\nオンデマンド 政治の世界";
   const EXAMPLE_CSV =
@@ -97,9 +145,12 @@
       attendWays: [],
       taskFreq: "",
       taskTypes: [],
-      examMode: "",
-      examRef: "",
-      examFormats: [],
+      midExamMode: "",
+      midExamRef: "",
+      midExamFormats: [],
+      finalExamMode: "",
+      finalExamRef: "",
+      finalExamFormats: [],
       reportTiming: [],
       reportLength: "",
       presentTypes: [],
@@ -207,11 +258,20 @@
   }
 
   function examDetailText(r) {
-    const parts = [];
-    if (r.examMode) parts.push(r.examMode);
-    if (r.examRef) parts.push(r.examRef);
-    if (r.examFormats && r.examFormats.length) parts.push(r.examFormats.join("・"));
-    return parts.join(" / ");
+    const fmt = (mode, ref, formats) => {
+      const p = [];
+      if (mode) p.push(mode);
+      if (ref) p.push(ref);
+      if (formats && formats.length) p.push(formats.join("・"));
+      return p.join(" / ");
+    };
+    const mid = fmt(r.midExamMode, r.midExamRef, r.midExamFormats);
+    const fin = fmt(r.finalExamMode, r.finalExamRef, r.finalExamFormats);
+    const out = [];
+    if (mid) out.push("中間: " + mid);
+    if (fin) out.push("期末: " + fin);
+    if (out.length) return out.join(" ｜ ");
+    return fmt(r.examMode, r.examRef, r.examFormats);
   }
 
   function reportDetailText(r) {
@@ -298,6 +358,8 @@
       text: "",
       termLabel: "",
       candidates: [],
+      sheets: [],
+      activeSheetId: null,
       description: "",
       error: "",
       aiNote: "",
@@ -406,8 +468,8 @@
       local: ["お試しモード（端末保存）", "端末保存"],
       idle: ["自動保存オン", "自動保存"],
       pending: ["自動保存待機中…", "保存待ち"],
-      saving: ["スプレッドシートへ保存中…", "保存中"],
-      saved: ["スプレッドシート保存済み", "保存済み"],
+      saving: ["保存中…", "保存中"],
+      saved: ["保存済み", "保存済み"],
       offline: ["保存に失敗（再試行可）", "未同期"],
     };
     const pair = map[state.syncStatus] || map.idle;
@@ -616,7 +678,7 @@
         '<div class="form-section-head">' +
           '<span class="step-label">セクション 1 / 3</span>' +
           "<h2>LINE名の入力</h2>" +
-          "<p>早稲田大学 政経経済研究会（けーけん）の授業評価アンケートです。LINE名は任意なので、空欄のまま進むこともできます。</p>" +
+          "<p>LINE名は任意なので、空欄のまま進むこともできます。</p>" +
         "</div>" +
         '<form id="step1-form">' +
           '<label class="field-label">' +
@@ -625,7 +687,7 @@
           "</label>" +
           '<p class="privacy-note">' +
             (GAS_ENDPOINT
-              ? "入力内容と回答は送信前から運営者のスプレッドシートに自動保存されます。他の会員にはLINE名や添付資料は公開されません。"
+              ? "他の会員にはLINE名や添付資料は公開されません。"
               : "現在はローカルお試しモードです（config.js に GAS の URL を設定するとスプレッドシートへ自動保存されます）。") +
           "</p>" +
           '<div class="form-section-footer">' +
@@ -637,16 +699,67 @@
     );
   }
 
+  function saveCurrentImpToSheet() {
+    const imp = state.imp;
+    if (!imp.activeSheetId) return;
+    const sh = imp.sheets.find((x) => x.id === imp.activeSheetId);
+    if (!sh) return;
+    sh.termLabel = imp.termLabel;
+    sh.candidates = imp.candidates;
+    sh.description = imp.description;
+    sh.ocr = imp.ocr;
+    sh.layout = imp.layout;
+    sh.dayMode = imp.dayMode;
+    sh.startPeriod = imp.startPeriod;
+    sh.endPeriod = imp.endPeriod;
+  }
+
+  function loadSheetIntoImp(sh) {
+    const imp = state.imp;
+    if (!sh) {
+      imp.activeSheetId = null;
+      imp.img = "";
+      imp.imgName = "";
+      imp.objectURL = null;
+      imp.termLabel = "";
+      imp.candidates = [];
+      imp.description = "";
+      imp.ocr = null;
+      imp.layout = null;
+      imp.aligning = false;
+      imp.firstPoint = null;
+      return;
+    }
+    imp.activeSheetId = sh.id;
+    imp.img = sh.img;
+    imp.imgName = sh.imgName;
+    imp.objectURL = sh.objectURL;
+    imp.termLabel = sh.termLabel || "";
+    imp.candidates = sh.candidates || [];
+    imp.description = sh.description || "";
+    imp.ocr = sh.ocr || null;
+    imp.layout = sh.layout || null;
+    imp.dayMode = sh.dayMode || "6";
+    imp.startPeriod = sh.startPeriod || 1;
+    imp.endPeriod = sh.endPeriod || 7;
+    imp.aligning = false;
+    imp.firstPoint = null;
+  }
+
   function renderStep2() {
     const imp = state.imp;
-    const validCount = imp.candidates.filter((c) => c.name.trim()).length;
+    saveCurrentImpToSheet();
     const existing = state.draft.courses.length;
+    const hasUploaded = imp.sheets.length > 0 || existing > 0;
+    const totalValidCount = imp.sheets.length > 0
+      ? imp.sheets.reduce((sum, sh) => sum + (sh.candidates || []).filter((c) => c.name.trim()).length, 0)
+      : imp.candidates.filter((c) => c.name.trim()).length;
 
     let body = "";
     if (imp.mode === "image") {
       body +=
         '<input id="imp-image-input" type="file" accept="image/*" hidden />' +
-        '<div class="drop-zone drop-zone-hero' + (imp.img ? " has-image" : "") + '" id="imp-drop-zone" role="button" tabindex="0" data-action="pick-image">' +
+        '<div class="drop-zone drop-zone-hero' + (hasUploaded ? " has-image" : "") + '" id="imp-drop-zone" role="button" tabindex="0" data-action="pick-image">' +
           '<div class="drop-zone-icon" aria-hidden="true">' +
             '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
               '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>' +
@@ -654,15 +767,31 @@
               '<polyline points="21 15 16 10 5 21"></polyline>' +
             "</svg>" +
           "</div>" +
-          '<strong class="drop-zone-title">' + esc(imp.imgName || "時間割のスクリーンショットをアップロード") + "</strong>" +
-          '<p class="drop-zone-sub">' +
-            (imp.img
-              ? "別の画像に変える場合はここをタップまたはドロップしてください"
-              : "ここをタップして画像を選択、またはドラッグ＆ドロップ（PNG・JPEGなど）") +
-          "</p>" +
-          '<span class="primary-button drop-zone-cta">' + (imp.img ? "画像を選び直す" : "時間割の画像を選ぶ") + "</span>" +
+          '<strong class="drop-zone-title">' + (hasUploaded ? "別の学期の時間割をアップロード" : "時間割のスクリーンショットをアップロード") + "</strong>" +
+          '<p class="drop-zone-sub">ここをタップして画像を選択、またはドラッグ＆ドロップ（PNG・JPEGなど）</p>' +
+          '<span class="primary-button drop-zone-cta">' + (hasUploaded ? "別の学期の時間割をアップロード" : "時間割の画像を選ぶ") + "</span>" +
           '<small class="drop-zone-note">時間割の授業名と曜日・時限を自動で読み取ります（読み取り後に確認・修正できます）。</small>' +
         "</div>";
+
+      if (imp.sheets.length > 0) {
+        body +=
+          '<div class="uploaded-sheet-list">' +
+            imp.sheets.map((sh, i) => {
+              const cnt = (sh.candidates || []).filter((c) => c.name.trim()).length;
+              const isAct = sh.id === imp.activeSheetId;
+              const meta = [sh.termLabel ? sh.termLabel.trim() : "", cnt ? cnt + "件" : ""].filter(Boolean).join(" · ");
+              return (
+                '<div class="uploaded-sheet-pill' + (isAct ? " active" : "") + '">' +
+                  '<button type="button" class="uploaded-sheet-main" data-select-sheet="' + esc(sh.id) + '">' +
+                    "<strong>" + (i + 1) + "枚目の時間割</strong>" +
+                    (meta ? "<span>" + esc(meta) + "</span>" : "") +
+                  "</button>" +
+                  '<button type="button" class="icon-button uploaded-sheet-del" aria-label="' + (i + 1) + '枚目の時間割を削除" data-del-sheet="' + esc(sh.id) + '">✕</button>' +
+                "</div>"
+              );
+            }).join("") +
+          "</div>";
+      }
 
       if (imp.reading) {
         body +=
@@ -752,9 +881,11 @@
     }
 
     if (!imp.reading && (imp.description || imp.candidates.length > 0)) {
+      const sheetIdx = imp.sheets.findIndex((x) => x.id === imp.activeSheetId);
+      const sheetHeading = sheetIdx >= 0 && imp.sheets.length > 1 ? (sheetIdx + 1) + "枚目の時間割の授業候補" : "読み取った授業候補";
       body +=
         '<section class="candidate-section">' +
-          '<div class="section-heading"><div><h3>読み取った授業候補 <span class="count-pill">' + imp.candidates.length + "件</span></h3>" +
+          '<div class="section-heading"><div><h3>' + sheetHeading + ' <span class="count-pill">' + imp.candidates.length + "件</span></h3>" +
           "<p>" + esc(imp.description || "授業名・曜日・時限を確認してください。") + "</p></div>" +
           '<button type="button" class="secondary-button" data-action="add-candidate">+ 行を追加</button></div>' +
           '<div class="term-input-row">' +
@@ -787,12 +918,9 @@
     }
 
     const skipBelow =
-      (existing > 0 && validCount === 0
-        ? '<div class="notice success-notice"><span>現在 ' + existing + ' 授業が登録済みです。別の学期の時間割をそのまま追加でアップロードできます。</span></div>'
-        : "") +
       '<div class="skip-only-wrap">' +
         '<button type="button" class="secondary-button skip-only-button" data-step="3">' +
-          (existing > 0 ? "登録済みの " + existing + " 授業でアンケートへ進む →" : "スキップして手入力する →") +
+          (existing > 0 ? "アンケートへ進む →" : "スキップして手入力する →") +
         "</button>" +
       "</div>";
 
@@ -808,9 +936,8 @@
         '<div class="form-section-footer">' +
           '<button type="button" class="secondary-button" data-step="1">← LINE名に戻る</button>' +
           '<div class="form-section-footer-right">' +
-            (validCount > 0
-              ? '<button type="button" class="secondary-button" id="imp-apply-more-btn"' + (imp.reading ? " disabled" : "") + ' data-action="apply-import-more">別の学期の時間割を追加する</button>' +
-                '<button type="button" class="primary-button" id="imp-apply-btn"' + (imp.reading ? " disabled" : "") + ' data-action="apply-import">' + validCount + "件を取り込んで次へ →</button>"
+            (totalValidCount > 0
+              ? '<button type="button" class="primary-button" id="imp-apply-btn"' + (imp.reading ? " disabled" : "") + ' data-action="apply-import">' + totalValidCount + "件を取り込んで次へ →</button>"
               : "") +
           "</div>" +
         "</div>" +
@@ -992,7 +1119,6 @@
           ? '<div class="notice success-notice"><span>' + esc(state.toast) + '</span><button type="button" class="text-button" data-action="close-toast">閉じる</button></div>'
           : "") +
         '<div class="timetable-meta">' +
-          "<span>各コマの星は「内容」「単位」の評価です（任意項目は達成度に含まれません）。</span>" +
           '<div class="timetable-legend"><span><i class="legend-new"></i>未回答</span><span><i class="legend-in-progress"></i>回答中</span><span><i class="legend-complete"></i>完了</span></div>' +
         "</div>" +
         renderTimetable() +
@@ -1011,7 +1137,7 @@
         ? "すべての必須項目が入力されました。"
         : s.finished + " / " + s.total + " 授業が完了しています。このまま送信できます。";
     } else {
-      hintText = "1授業以上の必須8項目を回答すると送信できます。";
+      hintText = "1授業以上の必須" + REQUIRED_PER_COURSE + "項目を回答すると送信できます。";
     }
 
     const sendLabel = state.busySubmitting
@@ -1073,7 +1199,7 @@
             '<div class="review-progress-panel">' +
               '<div class="review-progress-top">' +
                 '<div><div class="muted-label">この授業の達成度</div>' +
-                '<div class="review-progress-number"><strong id="rv-pct">' + percent + '<span>%</span></strong><span id="rv-cnt">' + completeCount(r) + " / " + REQUIRED_PER_COURSE + " 必須項目</span></div></div>" +
+                '<div class="review-progress-number"><strong id="rv-pct">' + percent + '<span>%</span></strong><span id="rv-cnt">' + completeCount(r) + " / " + REQUIRED_PER_COURSE + " 必須項目" + (completeCount(r) < REQUIRED_PER_COURSE ? "（あと" + (REQUIRED_PER_COURSE - completeCount(r)) + "項目）" : " · 完了") + "</span></div></div>" +
                 '<button type="button" class="text-button" data-action="edit-active-course">授業情報を編集</button>' +
               "</div>" +
               progressHTML(percent, false) +
@@ -1082,18 +1208,19 @@
 
             '<div class="quick-teacher-row">' +
               '<label class="field-label"><span>担当教員 <span class="optional-badge">任意・わかれば入力</span></span>' +
-                '<input type="text" maxlength="150" placeholder="例：山田太郎（同じ授業名で先生ごとに分けるため）" data-course-teacher value="' + esc(c.teacher || "") + '" />' +
+                '<input type="text" maxlength="150" data-course-teacher value="' + esc(c.teacher || "") + '" />' +
               "</label>" +
             "</div>" +
 
             '<section class="question-section">' +
-              '<div class="question-section-heading"><h3>5段階評価</h3><p>各項目を星1〜5で評価してください。</p></div>' +
+              '<div class="question-section-heading"><h3>5段階評価</h3><p>各項目を星1〜5で評価してください（3が標準の目安です）。</p></div>' +
               RATINGS.map((field) => {
                 const val = r[field.key];
+                const meaning = val !== null && field.guide && field.guide[val] ? field.guide[val] : "";
                 return (
                   '<div class="rating-question">' +
-                    '<div class="rating-top"><span>' + field.label + ' <span class="required-badge">必須</span></span>' +
-                    '<strong class="' + (val === null ? "unrated-score" : "rating-score") + '">' + (val === null ? "未回答" : val + " / 5") + "</strong></div>" +
+                    '<div class="rating-top"><span>' + field.label + ' ' + (val !== null ? '<span class="done-badge">✓ 済</span>' : '<span class="required-badge">必須</span>') + '</span>' +
+                    '<strong class="' + (val === null ? "unrated-score" : "rating-score") + '">' + (val === null ? "未回答" : val + " / 5" + (meaning ? " · " + meaning : "")) + "</strong></div>" +
                     '<div class="rating-stars">' +
                       [1, 2, 3, 4, 5].map((v) =>
                         '<button type="button" class="' + (val !== null && v <= val ? "selected" : "") + '" data-rate-key="' + field.key + '" data-rate-val="' + v + '">' +
@@ -1102,98 +1229,113 @@
                         "</button>"
                       ).join("") +
                     "</div>" +
-                    '<div class="rating-legend"><span>1：' + field.low + "</span><span>5：" + field.high + "</span></div>" +
+                    '<div class="rating-legend"><span>1：' + field.low + '</span><span class="rating-legend-mid">3：' + field.mid + '</span><span>5：' + field.high + "</span></div>" +
                   "</div>"
                 );
               }).join("") +
             "</section>" +
 
             '<section class="question-section">' +
-              '<div class="question-section-heading"><h3>以下の中で、あるものだけにチェックをつけてください！</h3><p>複数選択できます。どれも該当しない場合は「該当なし」を選んでください。</p></div>' +
-              '<span class="required-badge">必須</span>' +
+              '<div class="question-section-heading"><h3>以下の中で、あるものだけにチェックをつけてください！ ' + (r.methodsNone || r.methods.length > 0 ? '<span class="done-badge">✓ 済</span>' : '<span class="required-badge">必須</span>') + '</h3><p>複数選択できます。チェックした項目のすぐ下に任意の詳細が開きます。</p></div>' +
               '<div class="method-options">' +
-                METHODS.map((m) => {
-                  const chk = r.methods.includes(m);
-                  return '<label class="method-option' + (chk ? " checked" : "") + '"><input type="checkbox" data-method="' + esc(m) + '"' + (chk ? " checked" : "") + " /><span>" + esc(m) + "</span></label>";
-                }).join("") +
-                '<label class="method-option none-option' + (r.methodsNone ? " checked" : "") + '"><input type="checkbox" data-method-none' + (r.methodsNone ? " checked" : "") + " /><span>該当なし</span></label>" +
-              "</div>" +
-              (r.methods.includes("その他")
-                ? '<label class="field-label">その他の内容（任意）<input type="text" maxlength="500" placeholder="例：小論文、毎回のリアクションペーパー" data-review-text="methodOther" value="' + esc(r.methodOther) + '" /></label>'
-                : "") +
-              (function () {
-                const chipSingle = (field, list, cur) =>
-                  '<div class="detail-chips">' +
-                  list.map((val) =>
-                    '<button type="button" class="detail-chip' + (cur === val ? " active" : "") + '" data-detail-single="' + field + '" data-detail-val="' + esc(val) + '">' + esc(val) + "</button>"
-                  ).join("") +
-                  "</div>";
-                const chipMulti = (field, list, curArr) => {
-                  const arr = Array.isArray(curArr) ? curArr : [];
-                  return '<div class="detail-chips">' +
+                (function () {
+                  const chipSingle = (field, list, cur) =>
+                    '<div class="detail-chips">' +
                     list.map((val) =>
-                      '<button type="button" class="detail-chip' + (arr.includes(val) ? " active" : "") + '" data-detail-multi="' + field + '" data-detail-val="' + esc(val) + '">' + esc(val) + "</button>"
+                      '<button type="button" class="detail-chip' + (cur === val ? " active" : "") + '" data-detail-single="' + field + '" data-detail-val="' + esc(val) + '">' + esc(val) + "</button>"
                     ).join("") +
                     "</div>";
-                };
-                let sub = "";
-                if (r.methods.includes("出席確認")) {
-                  sub +=
+                  const chipMulti = (field, list, curArr) => {
+                    const arr = Array.isArray(curArr) ? curArr : [];
+                    return '<div class="detail-chips">' +
+                      list.map((val) =>
+                        '<button type="button" class="detail-chip' + (arr.includes(val) ? " active" : "") + '" data-detail-multi="' + field + '" data-detail-val="' + esc(val) + '">' + esc(val) + "</button>"
+                      ).join("") +
+                      "</div>";
+                  };
+                  const examBox = (title, modeKey, refKey, fmtKey) =>
                     '<div class="detail-subbox">' +
-                      '<div class="detail-subhead">出席確認の詳細 <span class="optional-badge">任意</span></div>' +
-                      '<div class="detail-subrow"><span>頻度</span>' + chipSingle("attendFreq", ATTEND_FREQ, r.attendFreq) + "</div>" +
-                      '<div class="detail-subrow"><span>取り方</span>' + chipMulti("attendWays", ATTEND_WAYS, r.attendWays) + "</div>" +
+                      '<div class="detail-subhead">' + title + ' <span class="optional-badge">任意</span></div>' +
+                      '<div class="detail-subrow"><span>実施形態</span>' + chipSingle(modeKey, EXAM_MODE, r[modeKey]) + "</div>" +
+                      '<div class="detail-subrow"><span>持ち込み</span>' + chipSingle(refKey, EXAM_REF, r[refKey]) + "</div>" +
+                      '<div class="detail-subrow"><span>出題形式（複数可）</span>' + chipMulti(fmtKey, EXAM_FORMATS, r[fmtKey]) + "</div>" +
                     "</div>";
-                }
-                if (r.methods.includes("小テストや一定期間ごとに出される課題")) {
-                  sub +=
-                    '<div class="detail-subbox">' +
-                      '<div class="detail-subhead">課題・小テストの詳細 <span class="optional-badge">任意</span></div>' +
-                      '<div class="detail-subrow"><span>頻度</span>' + chipSingle("taskFreq", TASK_FREQ, r.taskFreq) + "</div>" +
-                      '<div class="detail-subrow"><span>内容</span>' + chipMulti("taskTypes", TASK_TYPES, r.taskTypes) + "</div>" +
-                    "</div>";
-                }
-                if (r.methods.includes("中間試験") || r.methods.includes("期末試験")) {
-                  sub +=
-                    '<div class="detail-subbox">' +
-                      '<div class="detail-subhead">試験の詳細 <span class="optional-badge">任意</span></div>' +
-                      '<div class="detail-subrow"><span>実施形態</span>' + chipSingle("examMode", EXAM_MODE, r.examMode) + "</div>" +
-                      '<div class="detail-subrow"><span>持ち込み</span>' + chipSingle("examRef", EXAM_REF, r.examRef) + "</div>" +
-                      '<div class="detail-subrow"><span>出題形式</span>' + chipMulti("examFormats", EXAM_FORMATS, r.examFormats) + "</div>" +
-                    "</div>";
-                }
-                if (r.methods.includes("レポート")) {
-                  sub +=
-                    '<div class="detail-subbox">' +
-                      '<div class="detail-subhead">レポートの詳細 <span class="optional-badge">任意</span></div>' +
-                      '<div class="detail-subrow"><span>種類</span>' + chipMulti("reportTiming", REPORT_TIMING, r.reportTiming) + "</div>" +
-                      '<div class="detail-subrow"><span>字数感</span>' + chipSingle("reportLength", REPORT_LENGTH, r.reportLength) + "</div>" +
-                    "</div>";
-                }
-                if (r.methods.includes("グループワークや発表")) {
-                  sub +=
-                    '<div class="detail-subbox">' +
-                      '<div class="detail-subhead">発表・グループワークの詳細 <span class="optional-badge">任意</span></div>' +
-                      '<div class="detail-subrow"><span>形式</span>' + chipMulti("presentTypes", PRESENT_TYPES, r.presentTypes) + "</div>" +
-                    "</div>";
-                }
-                return sub;
-              })() +
+
+                  return METHODS.map((m) => {
+                    const chk = r.methods.includes(m);
+                    let sub = "";
+                    if (chk && m === "出席確認") {
+                      sub =
+                        '<div class="detail-subbox">' +
+                          '<div class="detail-subhead">出席確認の詳細 <span class="optional-badge">任意</span></div>' +
+                          '<div class="detail-subrow"><span>頻度</span>' + chipSingle("attendFreq", ATTEND_FREQ, r.attendFreq) + "</div>" +
+                          '<div class="detail-subrow"><span>取り方（複数可）</span>' + chipMulti("attendWays", ATTEND_WAYS, r.attendWays) + "</div>" +
+                        "</div>";
+                    } else if (chk && m === "小テストや一定期間ごとに出される課題") {
+                      sub =
+                        '<div class="detail-subbox">' +
+                          '<div class="detail-subhead">課題・小テストの詳細 <span class="optional-badge">任意</span></div>' +
+                          '<div class="detail-subrow"><span>頻度</span>' + chipSingle("taskFreq", TASK_FREQ, r.taskFreq) + "</div>" +
+                          '<div class="detail-subrow"><span>内容（複数可）</span>' + chipMulti("taskTypes", TASK_TYPES, r.taskTypes) + "</div>" +
+                        "</div>";
+                    } else if (chk && m === "グループワークや発表") {
+                      sub =
+                        '<div class="detail-subbox">' +
+                          '<div class="detail-subhead">発表・グループワークの詳細 <span class="optional-badge">任意</span></div>' +
+                          '<div class="detail-subrow"><span>形式（複数可）</span>' + chipMulti("presentTypes", PRESENT_TYPES, r.presentTypes) + "</div>" +
+                        "</div>";
+                    } else if (chk && m === "中間試験") {
+                      sub = examBox("中間試験の詳細", "midExamMode", "midExamRef", "midExamFormats");
+                    } else if (chk && m === "期末試験") {
+                      sub = examBox("期末試験の詳細", "finalExamMode", "finalExamRef", "finalExamFormats");
+                    } else if (chk && m === "レポート") {
+                      sub =
+                        '<div class="detail-subbox">' +
+                          '<div class="detail-subhead">レポートの詳細 <span class="optional-badge">任意</span></div>' +
+                          '<div class="detail-subrow"><span>種類（複数可）</span>' + chipMulti("reportTiming", REPORT_TIMING, r.reportTiming) + "</div>" +
+                          '<div class="detail-subrow"><span>1回あたりの平均文字数（英語は語数目安）</span>' + chipSingle("reportLength", REPORT_LENGTH, r.reportLength) + "</div>" +
+                        "</div>";
+                    } else if (chk && m === "その他") {
+                      sub =
+                        '<div class="detail-subbox">' +
+                          '<label class="field-label"><span>その他の内容 <span class="optional-badge">任意</span></span><input type="text" maxlength="500" data-review-text="methodOther" value="' + esc(r.methodOther) + '" /></label>' +
+                        "</div>";
+                    }
+                    return (
+                      '<div class="method-item">' +
+                        '<label class="method-option' + (chk ? " checked" : "") + '"><input type="checkbox" data-method="' + esc(m) + '"' + (chk ? " checked" : "") + " /><span>" + esc(m) + "</span></label>" +
+                        sub +
+                      "</div>"
+                    );
+                  }).join("");
+                })() +
+                '<div class="method-item">' +
+                  '<label class="method-option none-option' + (r.methodsNone ? " checked" : "") + '"><input type="checkbox" data-method-none' + (r.methodsNone ? " checked" : "") + " /><span>該当なし</span></label>" +
+                "</div>" +
+              "</div>" +
             "</section>" +
 
             '<section class="question-section">' +
               '<div class="question-section-heading"><h3>以下の中で、もっともよく当てはまるものをお答えください！</h3><p>左が「そう思わない」、右が「そう思う」です。各項目1つずつ選んでください。</p></div>' +
-              LIKERT.map((q, i) =>
-                '<fieldset class="likert-question"><legend>' + esc(q) + ' ' +
-                  (LIKERT_OPTIONAL_INDICES.has(i) ? '<span class="optional-badge">任意</span>' : '<span class="required-badge">必須</span>') +
-                  '</legend>' +
-                  '<div class="likert-options">' +
-                    SCALE_DISPLAY_ORDER.map((j) =>
-                      '<button type="button" class="' + (r.likert[i] === j ? "chosen" : "") + '" data-likert-q="' + i + '" data-likert-v="' + j + '">' + SCALE[j] + "</button>"
-                    ).join("") +
-                  "</div>" +
-                "</fieldset>"
-              ).join("") +
+              VISIBLE_LIKERT_INDICES.map((i) => {
+                const q = LIKERT[i];
+                const isOpt = LIKERT_OPTIONAL_INDICES.has(i);
+                const answered = typeof r.likert[i] === "number" && r.likert[i] >= 0 && r.likert[i] < SCALE.length;
+                const badge = isOpt
+                  ? '<span class="optional-badge">任意</span>'
+                  : answered
+                  ? '<span class="done-badge">✓ 済</span>'
+                  : '<span class="required-badge">必須</span>';
+                return (
+                  '<fieldset class="likert-question"><legend>' + esc(q) + " " + badge + "</legend>" +
+                    '<div class="likert-options">' +
+                      SCALE_DISPLAY_ORDER.map((j) =>
+                        '<button type="button" class="' + (r.likert[i] === j ? "chosen" : "") + '" data-likert-q="' + i + '" data-likert-v="' + j + '">' + SCALE[j] + "</button>"
+                      ).join("") +
+                    "</div>" +
+                  "</fieldset>"
+                );
+              }).join("") +
               '<fieldset class="likert-question" style="margin-top:16px;padding-top:14px;border-top:1px solid #eceef1">' +
                 '<legend>課題や勉強などで生成AIは使えますか？ <span class="optional-badge">任意</span></legend>' +
                 '<div class="likert-options">' +
@@ -1213,20 +1355,18 @@
             "</section>" +
 
             '<section class="question-section">' +
-              '<div class="question-section-heading"><h3>自由記述・試験対策資料（任意）</h3><p>空欄でも達成度は下がりません。個人を特定する記述や誹謗中傷はお控えください。</p></div>' +
+              '<div class="question-section-heading"><h3>自由記述・試験対策資料（任意）</h3></div>' +
               '<label class="field-label text-question">' +
                 '<span>先生や、授業の雰囲気について教えてください。 <span class="optional-badge">任意</span></span>' +
-                '<textarea rows="4" maxlength="4000" placeholder="授業の進み方、雰囲気、先生の指導など" data-review-text="atmosphere">' + esc(r.atmosphere) + "</textarea>" +
-                '<span class="character-count" data-count-for="atmosphere">' + r.atmosphere.length + "/4000</span>" +
+                '<textarea rows="4" maxlength="4000" data-review-text="atmosphere">' + esc(r.atmosphere) + "</textarea>" +
               "</label>" +
               '<label class="field-label text-question">' +
                 '<span>来年度の履修者に、最も伝えたいことを簡潔にお伝えください！ <span class="optional-badge">任意</span></span>' +
-                '<textarea rows="3" maxlength="4000" placeholder="履修前の自分に伝えたい一言" data-review-text="advice">' + esc(r.advice) + "</textarea>" +
-                '<span class="character-count" data-count-for="advice">' + r.advice.length + "/4000</span>" +
+                '<textarea rows="3" maxlength="4000" data-review-text="advice">' + esc(r.advice) + "</textarea>" +
               "</label>" +
               '<div class="field-label text-question">' +
                 '<span>【試験対策用】良ければ、授業のスライドや、メモやノートやプリントなどを写真にして送ってください！ <span class="optional-badge">任意</span></span>' +
-                '<p class="file-disclaimer">先生から配布しないでと言った資料を含めるのはなるべく控えてください</p>' +
+                '<p class="file-disclaimer">先生から配布しないでと言った資料を含めるのはなるべく控えてください。容量が大きい場合は直接幹事長にlineして送ってください！</p>' +
                 '<input id="rv-file-input" type="file" hidden multiple accept="image/*,application/pdf,.pdf" />' +
                 '<button type="button" class="attachment-upload" data-action="pick-material"' + (state.uploadState ? " disabled" : "") + ">" +
                   "<span><strong>" + esc(state.uploadState || "資料を添付する") + "</strong><small>画像・PDFなど（複数選択可）</small></span>" +
@@ -1244,8 +1384,7 @@
               "</div>" +
               '<label class="field-label text-question">' +
                 '<span>【試験対策用】試験対策のコツやここが試験に出るぞ！などがあれば教えてください！ <span class="optional-badge">任意</span></span>' +
-                '<textarea rows="4" maxlength="4000" placeholder="勉強の進め方、復習しておくべき内容など" data-review-text="tips">' + esc(r.tips) + "</textarea>" +
-                '<span class="character-count" data-count-for="tips">' + r.tips.length + "/4000</span>" +
+                '<textarea rows="4" maxlength="4000" data-review-text="tips">' + esc(r.tips) + "</textarea>" +
               "</label>" +
             "</section>" +
             '<div class="end-question-note">入力内容は自動保存されます。最後に画面下部の送信ボタンから提出してください。</div>' +
@@ -1417,12 +1556,29 @@
 
   async function runOCR(src, name, isObjectURL) {
     const imp = state.imp;
+    saveCurrentImpToSheet();
     if (imp.abort) imp.abort.abort();
-    if (imp.objectURL) URL.revokeObjectURL(imp.objectURL);
+    const newSheet = {
+      id: uniqueId(),
+      imgName: name,
+      img: src,
+      objectURL: isObjectURL ? src : null,
+      termLabel: "",
+      candidates: [],
+      description: "",
+      ocr: null,
+      layout: null,
+      dayMode: "6",
+      startPeriod: 1,
+      endPeriod: 7,
+    };
+    imp.sheets.push(newSheet);
+    imp.activeSheetId = newSheet.id;
     imp.mode = "image";
     imp.img = src;
     imp.imgName = name;
     imp.objectURL = isObjectURL ? src : null;
+    imp.termLabel = "";
     imp.reading = true;
     imp.ocr = null;
     imp.layout = null;
@@ -1516,6 +1672,7 @@
     } finally {
       if (imp.abort === ctrl) {
         imp.reading = false;
+        saveCurrentImpToSheet();
         render();
       }
     }
@@ -1946,6 +2103,29 @@
       return;
     }
 
+    if (btn.dataset.selectSheet) {
+      saveCurrentImpToSheet();
+      const sh = state.imp.sheets.find((x) => x.id === btn.dataset.selectSheet);
+      if (sh) loadSheetIntoImp(sh);
+      render();
+      return;
+    }
+    if (btn.dataset.delSheet) {
+      saveCurrentImpToSheet();
+      const targetId = btn.dataset.delSheet;
+      const idx = state.imp.sheets.findIndex((x) => x.id === targetId);
+      if (idx >= 0) {
+        const removed = state.imp.sheets.splice(idx, 1)[0];
+        if (removed && removed.objectURL) URL.revokeObjectURL(removed.objectURL);
+        if (state.imp.activeSheetId === targetId) {
+          const nextSh = state.imp.sheets[Math.max(0, idx - 1)] || state.imp.sheets[0] || null;
+          loadSheetIntoImp(nextSh);
+        }
+        render();
+      }
+      return;
+    }
+
     const action = btn.dataset.action;
     if (!action) return;
 
@@ -1991,7 +2171,9 @@
     else if (action === "add-another-term") {
       const imp = state.imp;
       if (imp.abort) imp.abort.abort();
-      if (imp.objectURL) URL.revokeObjectURL(imp.objectURL);
+      imp.sheets.forEach((sh) => { if (sh.objectURL) URL.revokeObjectURL(sh.objectURL); });
+      imp.sheets = [];
+      imp.activeSheetId = null;
       imp.mode = "image";
       imp.img = "";
       imp.imgName = "";
@@ -2008,51 +2190,50 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
     else if (action === "apply-import" || action === "apply-import-more") {
-      const valid = state.imp.candidates.filter((c) => c.name.trim());
+      saveCurrentImpToSheet();
+      const imp = state.imp;
       const before = state.draft.courses.length;
-      const existingTerms = getTerms(state.draft.courses);
-      let term = state.imp.termLabel.trim();
-      // 2枚目以降の取り込みで学期名が空なら自動で連番を振る（重なり防止）
-      if (!term && before > 0) {
-        if (existingTerms.length === 0) {
-          state.draft.courses.forEach((c) => { if (!c.term) c.term = "時間割 1"; });
-          term = "時間割 2";
-        } else {
-          term = "時間割 " + (existingTerms.length + 1);
-        }
+      const sheetsToApply = imp.sheets.length > 0
+        ? imp.sheets
+        : [{ termLabel: imp.termLabel, candidates: imp.candidates }];
+
+      let next = state.draft.courses;
+      let lastTerm = "";
+      const multi = sheetsToApply.length > 1 || before > 0;
+      if (multi && before > 0 && getTerms(next).length === 0) {
+        next = next.map((c) => ({ ...c, term: c.term || "1枚目の時間割" }));
       }
-      const next = toCourses(valid, state.draft.courses, term);
-      if (next.length > 100) { state.imp.error = "一度に登録できる授業は100件までです。"; render(); return; }
+      let termSeq = getTerms(next).length;
+      for (let i = 0; i < sheetsToApply.length; i++) {
+        const sh = sheetsToApply[i];
+        const valid = (sh.candidates || []).filter((c) => c.name.trim());
+        if (!valid.length) continue;
+        let term = String(sh.termLabel || "").trim();
+        if (!term && multi) {
+          termSeq += 1;
+          term = termSeq + "枚目の時間割";
+        }
+        next = toCourses(valid, next, term);
+        if (next.length > 100) { imp.error = "一度に登録できる授業は100件までです。"; render(); return; }
+        if (term) lastTerm = term;
+      }
+
       state.draft.courses = next;
       const added = next.length - before;
-      if (term) state.selectedTerm = term;
+      if (lastTerm) state.selectedTerm = lastTerm;
 
-      if (action === "apply-import-more") {
-        const imp = state.imp;
-        if (imp.objectURL) URL.revokeObjectURL(imp.objectURL);
-        imp.img = "";
-        imp.imgName = "";
-        imp.objectURL = null;
-        imp.ocr = null;
-        imp.layout = null;
-        imp.candidates = [];
-        imp.description = "";
-        imp.error = "";
-        imp.aiNote = "";
-        imp.termLabel = "";
-        state.step = 2;
-        render();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        void syncNow(false);
-      } else {
-        state.step = 3;
-        state.toast = added > 0
-          ? (term ? "「" + term + "」に " : "") + added + "件の授業を追加しました。"
-          : "既存の授業と統合しました（回答は保持されています）。";
-        render();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        void syncNow(false);
-      }
+      // Clear uploaded sheet queue now that they're applied
+      imp.sheets.forEach((sh) => { if (sh.objectURL) URL.revokeObjectURL(sh.objectURL); });
+      imp.sheets = [];
+      loadSheetIntoImp(null);
+
+      state.step = 3;
+      state.toast = added > 0
+        ? added + "件の授業を追加しました。"
+        : "既存の授業と統合しました（回答は保持されています）。";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      void syncNow(false);
     }
     else if (action === "close-toast") { state.toast = ""; render(); }
     else if (action === "pick-material") { document.getElementById("rv-file-input")?.click(); }
