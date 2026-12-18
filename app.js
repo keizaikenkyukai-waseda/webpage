@@ -225,7 +225,6 @@
 
   function compactSlotLabel(c) {
     const parts = [];
-    if (c.slots.some((s) => s.day === "随時")) parts.push("随時");
     for (const s of c.slots.filter((x) => x.day === "日")) parts.push("日" + s.period);
     return parts.join("・");
   }
@@ -639,7 +638,7 @@
       '<button type="button" class="compact-course-tile tone-' + tone + statusCls + '"' + tileColorStyle(c.color) + ' title="' + esc(c.name) + '" data-open-course="' + esc(c.id) + '">' +
         '<div class="compact-ratings" aria-hidden="true">' + r(c.review.content, "内") + r(c.review.credit, "単") + "</div>" +
         '<div class="compact-course-name">' + esc(c.name) + "</div>" +
-        (other ? '<span class="compact-other-slot">' + esc(placement) + "</span>" : "") +
+        (other && placement ? '<span class="compact-other-slot">' + esc(placement) + "</span>" : "") +
         '<div class="compact-completion"><strong>' + percent + '<small>%</small></strong><span class="compact-progress"><i style="width:' + percent + '%"></i></span></div>' +
       "</button>"
     );
@@ -1106,20 +1105,17 @@
       "</div>" +
       '<section class="panel schedule-panel' + (s.total ? " has-courses" : "") + '" id="schedule-panel">' +
         '<div class="schedule-heading">' +
-          "<div>" +
-            '<h2>時間割から授業を選択 <span class="course-total">' + s.total + " 授業</span></h2>" +
-            "<p>" + (s.total ? "コマをタップすると評価フォームが開きます。空きコマの ＋ から授業を追加できます。" : "「画像で取り込む」か、空きコマの ＋ から授業を登録してください。") + "</p>" +
-          "</div>" +
-          '<div class="view-switch segmented">' +
-            '<button type="button" class="' + (state.mode === "grid" ? "active" : "") + '" data-mode="grid">時間割</button>' +
-            '<button type="button" class="' + (state.mode === "list" ? "active" : "") + '" data-mode="list">一覧</button>' +
-          "</div>" +
+          '<h2>時間割から授業を選択 <span class="course-total">' + s.total + " 授業</span></h2>" +
         "</div>" +
         (state.toast
           ? '<div class="notice success-notice"><span>' + esc(state.toast) + '</span><button type="button" class="text-button" data-action="close-toast">閉じる</button></div>'
           : "") +
         '<div class="timetable-meta">' +
           '<div class="timetable-legend"><span><i class="legend-new"></i>未回答</span><span><i class="legend-in-progress"></i>回答中</span><span><i class="legend-complete"></i>完了</span></div>' +
+          '<div class="view-switch segmented">' +
+            '<button type="button" class="' + (state.mode === "grid" ? "active" : "") + '" data-mode="grid">時間割</button>' +
+            '<button type="button" class="' + (state.mode === "list" ? "active" : "") + '" data-mode="list">一覧</button>' +
+          "</div>" +
         "</div>" +
         renderTimetable() +
       "</section>"
@@ -1502,12 +1498,6 @@
           '<div class="header-status"><span class="save-indicator save-' + state.syncStatus + '" data-sync-indicator>' + syncLabelHTML(false) + "</span></div>" +
         "</div></header>" +
         '<main class="page-main ' + (state.step === 3 ? "survey-main" : "form-step-main") + '">' +
-          (IS_LINE_BROWSER && !state.hideLineBanner
-            ? '<div class="line-browser-banner" role="status">' +
-                '<span>LINEアプリ内で開いています。途中保存が消えないよう、右上のメニューから <strong>Safari / Chrome で開く</strong> のがおすすめです。</span>' +
-                '<button type="button" class="text-button" data-action="close-line-banner">閉じる</button>' +
-              "</div>"
-            : "") +
           renderStepNav() +
           (state.step === 1 ? renderStep1() : state.step === 2 ? renderStep2() : renderStep3()) +
           '<p class="page-footer-text">早稲田大学 経済研究会 · 授業評価アンケート</p>' +
