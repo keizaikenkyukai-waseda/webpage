@@ -612,3 +612,33 @@ input[type="checkbox"]{appearance:auto;width:17px;height:17px;min-width:17px;mar
 .confirm-row span{color:var(--muted)}
 .confirm-row strong{color:var(--ink)}
 .confirm-note{font-size:13.5px;color:var(--muted);line-height:1.6}
+
+/* LINE in-app browser notice */
+.line-browser-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin-bottom:14px;background:#fff8eb;border:1px solid #ebd19d;border-radius:6px;font-size:13px;color:#5c4310;line-height:1.55}
+.line-browser-banner strong{color:#3d2c08}
+.line-browser-banner .text-button{flex-shrink:0;color:#7a5812}
+
+/* Multi-term timetable tabs & term input */
+.term-input-row{margin:10px 0 12px;padding:10px 12px;background:#f7f8fa;border:1px solid var(--line);border-radius:6px}
+.term-field input{font-size:14px}
+.term-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.term-tab{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:#f7f8fa;color:var(--muted);font-size:13px;font-weight:600}
+.term-tab:hover{border-color:var(--line-strong);color:var(--ink)}
+.term-tab.active{background:var(--brand);border-color:var(--brand);color:#fff}
+.term-tab small{font-size:11.5px;opacity:.85;font-variant-numeric:tabular-nums}
+
+/* Inline teacher & conditional detail sub-panels */
+.quick-teacher-row{margin-bottom:16px;padding:11px 13px;background:#fafbfc;border:1px solid var(--line);border-radius:6px}
+.quick-teacher-row input{font-size:14px}
+.detail-subbox{margin-top:9px;padding:10px 12px;background:#f8f9fb;border:1px solid var(--line);border-left:3px solid var(--brand-mid);border-radius:6px;display:flex;flex-direction:column;gap:8px}
+.detail-subhead{font-size:13px;font-weight:700;color:var(--ink)}
+.detail-subrow{display:flex;flex-direction:column;gap:5px}
+.detail-subrow>span{font-size:12px;font-weight:600;color:var(--muted)}
+.detail-chips{display:flex;flex-wrap:wrap;gap:5px}
+.detail-chip{appearance:none;padding:5px 10px;border:1px solid var(--line-strong);border-radius:5px;background:#fff;color:var(--muted);font-size:12.5px;font-weight:500;min-height:32px}
+.detail-chip:hover{border-color:var(--brand-mid);color:var(--ink)}
+.detail-chip.active{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-dark);font-weight:700}
+.textbook-options{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.textbook-options button{display:flex;align-items:center;justify-content:center;text-align:center;font-size:13px;color:var(--muted);font-weight:500;border:1px solid var(--line);padding:9px 6px;min-height:44px;background:#fff;border-radius:5px}
+.textbook-options button:hover{border-color:var(--line-strong);background:#f7f8fa;color:var(--ink)}
+.textbook-options button.chosen{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-dark);font-weight:700}
