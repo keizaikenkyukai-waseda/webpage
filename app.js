@@ -45,45 +45,45 @@
       key: "content",
       label: "授業の内容に関して",
       short: "内容",
-      low: "退屈・学びが少ない",
+      low: "退屈...寝てしまいそう...",
       mid: "普通",
-      high: "面白い・学びが大きい",
+      high: "面白い！神！",
       guide: {
-        1: "退屈・学びが少ない",
+        1: "退屈...寝てしまいそう...",
         2: "やや物足りない",
         3: "普通",
         4: "面白い・ためになる",
-        5: "とても満足・おすすめ",
+        5: "面白い！神！",
       },
     },
     {
       key: "credit",
       label: "単位に関して",
       short: "単位",
-      low: "かなり厳しい",
+      low: "半分は落とすといっても過言ではない",
       mid: "普通",
-      high: "楽単",
+      high: "ほぼすべての人が単位を取れる",
       guide: {
-        1: "かなり厳しい（落単多め）",
+        1: "半分は落とすといっても過言ではない",
         2: "やや厳しい",
         3: "普通（やれば取れる）",
         4: "取りやすい",
-        5: "楽単（まず落とさない）",
+        5: "ほぼすべての人が単位を取れる",
       },
     },
     {
       key: "grade",
       label: "成績に関して",
       short: "成績",
-      low: "かなり辛い",
+      low: "どんなにがんばってもAかB",
       mid: "普通",
-      high: "かなり甘い",
+      high: "適当にやってもA+とれる",
       guide: {
-        1: "かなり辛い（C多め）",
+        1: "どんなにがんばってもAかB",
         2: "やや辛い",
         3: "普通",
         4: "良い成績が狙いやすい",
-        5: "かなり甘い（A+・A狙いやすい）",
+        5: "適当にやってもA+とれる",
       },
     },
   ];
@@ -1135,7 +1135,7 @@
     if (s.canSubmit) {
       hintText = s.allFinished
         ? "すべての必須項目が入力されました。"
-        : s.finished + " / " + s.total + " 授業が完了しています。このまま送信できます。";
+        : "このまま送信できます。";
     } else {
       hintText = "1授業以上の必須" + REQUIRED_PER_COURSE + "項目を回答すると送信できます。";
     }
@@ -1219,7 +1219,7 @@
                 const meaning = val !== null && field.guide && field.guide[val] ? field.guide[val] : "";
                 return (
                   '<div class="rating-question">' +
-                    '<div class="rating-top"><span>' + field.label + ' ' + (val !== null ? '<span class="done-badge">✓ 済</span>' : '<span class="required-badge">必須</span>') + '</span>' +
+                    '<div class="rating-top"><span>' + field.label + ' ' + '<span class="required-badge">必須</span>' + '</span>' +
                     '<strong class="' + (val === null ? "unrated-score" : "rating-score") + '">' + (val === null ? "未回答" : val + " / 5" + (meaning ? " · " + meaning : "")) + "</strong></div>" +
                     '<div class="rating-stars">' +
                       [1, 2, 3, 4, 5].map((v) =>
@@ -1236,7 +1236,7 @@
             "</section>" +
 
             '<section class="question-section">' +
-              '<div class="question-section-heading"><h3>以下の中で、あるものだけにチェックをつけてください！ ' + (r.methodsNone || r.methods.length > 0 ? '<span class="done-badge">✓ 済</span>' : '<span class="required-badge">必須</span>') + '</h3><p>複数選択できます。チェックした項目のすぐ下に任意の詳細が開きます。</p></div>' +
+              '<div class="question-section-heading"><h3>以下の中で、あるものだけを選んでください！（複数選択可） <span class="required-badge">必須</span></h3></div>' +
               '<div class="method-options">' +
                 (function () {
                   const chipSingle = (field, list, cur) =>
@@ -1320,11 +1320,8 @@
               VISIBLE_LIKERT_INDICES.map((i) => {
                 const q = LIKERT[i];
                 const isOpt = LIKERT_OPTIONAL_INDICES.has(i);
-                const answered = typeof r.likert[i] === "number" && r.likert[i] >= 0 && r.likert[i] < SCALE.length;
                 const badge = isOpt
                   ? '<span class="optional-badge">任意</span>'
-                  : answered
-                  ? '<span class="done-badge">✓ 済</span>'
                   : '<span class="required-badge">必須</span>';
                 return (
                   '<fieldset class="likert-question"><legend>' + esc(q) + " " + badge + "</legend>" +
