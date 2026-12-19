@@ -326,10 +326,12 @@
         raw.courses.forEach((c) => {
           if (!Array.isArray(c.attachments)) c.attachments = [];
         });
+        if (!Array.isArray(raw.uploadedSheets)) raw.uploadedSheets = [];
+        if (!Array.isArray(raw.deletedSheets)) raw.deletedSheets = [];
         return raw;
       }
     } catch (_) {}
-    return { lineName: "", courses: [], submittedAt: null, submittedHash: null };
+    return { lineName: "", courses: [], uploadedSheets: [], deletedSheets: [], submittedAt: null, submittedHash: null };
   }
 
   const state = {
@@ -340,6 +342,7 @@
     selectedDay: "月",
     selectedTerm: "",
     hideLineBanner: false,
+    showRestorePicker: false,
     activeCourseId: null,
     editing: null, // { course?, slot?, returnTo? }
     showSuccess: false,
@@ -439,7 +442,7 @@
         body: JSON.stringify(payload),
       });
     } catch (_) {
-      throw new Error("スプレッドシート（GAS）に接続できませんでした。config.js の URL と GAS のデプロイ設定（「アクセスできるユーザー：全員」）を確認してください。");
+      throw new Error("サーバーに接続できませんでした。時間をおいて再度お試しください。");
     }
     const text = await res.text();
     let data;
@@ -449,7 +452,7 @@
       throw new Error("GASから正しい応答が返りませんでした。デプロイ設定が「全員」になっているか、URLの末尾が /exec か確認してください。");
     }
     if (!res.ok || !data.ok) {
-      throw new Error(data.error || "スプレッドシートとの通信に失敗しました。");
+      throw new Error(data.error || "通信に失敗しました。");
     }
     return data;
   }
@@ -511,6 +514,7 @@
         state.syncStatus = "offline";
         state.syncError = err.message || "通信に失敗しました。";
         updateSyncIndicatorDOM();
+        if (!state.activeCourseId) render();
         if (isSubmit) throw err;
         return false;
       }
@@ -687,7 +691,7 @@
           '<p class="privacy-note">' +
             (GAS_ENDPOINT
               ? "他の会員にはLINE名や添付資料は公開されません。"
-              : "現在はローカルお試しモードです（config.js に GAS の URL を設定するとスプレッドシートへ自動保存されます）。") +
+              : "現在はローカルお試しモードです。") +
           "</p>" +
           '<div class="form-section-footer">' +
             "<span></span>" +
@@ -749,7 +753,9 @@
     const imp = state.imp;
     saveCurrentImpToSheet();
     const existing = state.draft.courses.length;
-    const hasUploaded = imp.sheets.length > 0 || existing > 0;
+    const savedSheets = Array.isArray(state.draft.uploadedSheets) ? state.draft.uploadedSheets : [];
+    const deletedSheets = Array.isArray(state.draft.deletedSheets) ? state.draft.deletedSheets : [];
+    const hasUploaded = savedSheets.length > 0 || imp.sheets.length > 0 || existing > 0;
     const totalValidCount = imp.sheets.length > 0
       ? imp.sheets.reduce((sum, sh) => sum + (sh.candidates || []).filter((c) => c.name.trim()).length, 0)
       : imp.candidates.filter((c) => c.name.trim()).length;
@@ -772,23 +778,59 @@
           '<small class="drop-zone-note">時間割の授業名と曜日・時限を自動で読み取ります（読み取り後に確認・修正できます）。</small>' +
         "</div>";
 
-      if (imp.sheets.length > 0) {
+      if (savedSheets.length > 0 || imp.sheets.length > 0) {
+        let seq = 0;
+        body += '<div class="uploaded-sheet-list">';
+        savedSheets.forEach((sh) => {
+          seq += 1;
+          const aliveCount = (sh.courseIds || []).filter((id) => state.draft.courses.some((c) => c.id === id)).length;
+          const cnt = aliveCount || sh.count || 0;
+          const meta = [sh.termLabel ? sh.termLabel.trim() : "", cnt ? cnt + "件" : ""].filter(Boolean).join(" · ");
+          body +=
+            '<div class="uploaded-sheet-pill is-saved">' +
+              '<div class="uploaded-sheet-main static">' +
+                "<strong>" + seq + "枚目の時間割</strong>" +
+                (meta ? "<span>" + esc(meta) + "</span>" : "") +
+              "</div>" +
+              '<button type="button" class="icon-button uploaded-sheet-del" aria-label="' + seq + '枚目の時間割を削除" data-del-saved-sheet="' + esc(sh.id) + '">✕</button>' +
+            "</div>";
+        });
+        imp.sheets.forEach((sh) => {
+          seq += 1;
+          const cnt = (sh.candidates || []).filter((c) => c.name.trim()).length;
+          const isAct = sh.id === imp.activeSheetId;
+          const meta = [sh.termLabel ? sh.termLabel.trim() : "", cnt ? cnt + "件" : ""].filter(Boolean).join(" · ");
+          body +=
+            '<div class="uploaded-sheet-pill' + (isAct ? " active" : "") + '">' +
+              '<button type="button" class="uploaded-sheet-main" data-select-sheet="' + esc(sh.id) + '">' +
+                "<strong>" + seq + "枚目の時間割</strong>" +
+                (meta ? "<span>" + esc(meta) + "</span>" : "") +
+              "</button>" +
+              '<button type="button" class="icon-button uploaded-sheet-del" aria-label="' + seq + '枚目の時間割を削除" data-del-sheet="' + esc(sh.id) + '">✕</button>' +
+            "</div>";
+        });
+        body += "</div>";
+      }
+      if (deletedSheets.length > 0) {
         body +=
-          '<div class="uploaded-sheet-list">' +
-            imp.sheets.map((sh, i) => {
-              const cnt = (sh.candidates || []).filter((c) => c.name.trim()).length;
-              const isAct = sh.id === imp.activeSheetId;
-              const meta = [sh.termLabel ? sh.termLabel.trim() : "", cnt ? cnt + "件" : ""].filter(Boolean).join(" · ");
-              return (
-                '<div class="uploaded-sheet-pill' + (isAct ? " active" : "") + '">' +
-                  '<button type="button" class="uploaded-sheet-main" data-select-sheet="' + esc(sh.id) + '">' +
-                    "<strong>" + (i + 1) + "枚目の時間割</strong>" +
-                    (meta ? "<span>" + esc(meta) + "</span>" : "") +
-                  "</button>" +
-                  '<button type="button" class="icon-button uploaded-sheet-del" aria-label="' + (i + 1) + '枚目の時間割を削除" data-del-sheet="' + esc(sh.id) + '">✕</button>' +
+          '<div class="restore-sheet-wrap">' +
+            '<button type="button" class="restore-sheet-toggle" data-action="toggle-restore-picker">' +
+              (state.showRestorePicker ? "復元リストを閉じる" : "時間割を復元する") +
+            "</button>" +
+            (state.showRestorePicker
+              ? '<div class="restore-sheet-list">' +
+                  deletedSheets.map((ds) => {
+                    const cnt = ds.kind === "saved" ? (ds.courses || []).length : ((ds.sheet && ds.sheet.candidates) || []).filter((c) => c.name.trim()).length;
+                    const meta = [ds.termLabel || "", cnt ? cnt + "件" : ""].filter(Boolean).join(" · ");
+                    return (
+                      '<div class="restore-sheet-item">' +
+                        "<span><strong>" + esc(ds.label || "削除した時間割") + "</strong>" + (meta ? "<small>" + esc(meta) + "</small>" : "") + "</span>" +
+                        '<button type="button" class="secondary-button restore-btn" data-restore-sheet="' + esc(ds.id) + '">復元</button>' +
+                      "</div>"
+                    );
+                  }).join("") +
                 "</div>"
-              );
-            }).join("") +
+              : "") +
           "</div>";
       }
 
@@ -984,7 +1026,6 @@
             '<button type="button" class="' + (state.mobileView === "week" ? "active" : "") + '" data-mobile-view="week">週全体</button>' +
             '<button type="button" class="' + (state.mobileView === "day" ? "active" : "") + '" data-mobile-view="day">曜日別</button>' +
           "</div>" +
-          (state.mobileView === "week" ? '<span class="swipe-hint">月〜土・他を一画面に表示</span>' : "") +
         "</div>";
 
       // Mobile week view
@@ -1006,12 +1047,24 @@
             }
             cells += "</div>";
           });
+          // 「他」列も各行に1マスずつ配置して横線を完全に揃える
+          cells += '<div class="compact-week-cell compact-other-cell" style="grid-column:8;grid-row:' + (row + 2) + '">';
+          if (row < PERIODS.length - 1) {
+            if (otherCourses[row]) {
+              cells += compactTileHTML(otherCourses[row], true);
+            } else {
+              cells += '<button type="button" class="compact-empty" aria-label="その他の授業を追加" data-add-day="随時" data-add-period="0">+</button>';
+            }
+          } else {
+            const rest = otherCourses.slice(row);
+            if (rest.length) {
+              cells += rest.map((c) => compactTileHTML(c, true)).join("");
+            } else {
+              cells += '<button type="button" class="compact-empty" aria-label="その他の授業を追加" data-add-day="随時" data-add-period="0">+</button>';
+            }
+          }
+          cells += "</div>";
         });
-        cells +=
-          '<div class="compact-other-column" style="grid-column:8;grid-row:2 / span ' + PERIODS.length + '">' +
-            otherCourses.map((c) => compactTileHTML(c, true)).join("") +
-            '<button type="button" class="compact-other-add" aria-label="その他の授業を追加" data-add-day="随時" data-add-period="0">+</button>' +
-          "</div>";
         mainHTML +=
           '<div class="mobile-week-view"><div class="compact-week-grid">' + cells + "</div>" +
           '<div class="compact-week-note"><span><span class="compact-note-star">★</span> 内＝内容　単＝単位</span><span>他＝随時・集中・日曜（時限は独立）</span></div></div>';
@@ -1093,19 +1146,10 @@
   function renderStep3() {
     const s = stats(state.draft);
     return (
-      '<div class="survey-respondent-bar">' +
-        '<div class="respondent-summary">' +
-          "<span>LINE名：</span><strong>" + esc(state.draft.lineName.trim() || "未入力（任意）") + "</strong>" +
-          '<button type="button" class="text-button" data-step="1">変更</button>' +
-        "</div>" +
-        '<div class="respondent-actions">' +
-          '<button type="button" class="secondary-button compact-btn" data-action="add-another-term">+ 別の学期の時間割を追加</button>' +
-          '<button type="button" class="secondary-button compact-btn" data-add-day="月" data-add-period="1">+ 手動で追加</button>' +
-        "</div>" +
-      "</div>" +
       '<section class="panel schedule-panel' + (s.total ? " has-courses" : "") + '" id="schedule-panel">' +
         '<div class="schedule-heading">' +
           '<h2>時間割から授業を選択 <span class="course-total">' + s.total + " 授業</span></h2>" +
+          '<button type="button" class="secondary-button compact-btn" data-action="add-another-term">+ 別の学期を追加</button>' +
         "</div>" +
         (state.toast
           ? '<div class="notice success-notice"><span>' + esc(state.toast) + '</span><button type="button" class="text-button" data-action="close-toast">閉じる</button></div>'
@@ -1146,14 +1190,16 @@
 
     return (
       '<footer class="submit-dock"><div class="submit-inner">' +
-        (state.submitError ? '<div class="notice error-notice" role="alert"><span>' + esc(state.submitError) + "</span></div>" : "") +
+        (state.submitError || (state.syncStatus === "offline" && state.syncError)
+          ? '<div class="notice error-notice" role="alert"><span>' + esc(state.submitError || ("自動保存エラー: " + state.syncError)) + '</span>' +
+            (state.syncStatus === "offline" ? '<button type="button" class="text-button" data-action="retry-sync">再試行</button>' : "") + "</div>"
+          : "") +
         '<div class="overall-row">' +
           '<div class="overall-info">' +
             '<span class="overall-label">全体達成度</span>' +
             '<span class="overall-number">' + s.percent + "<small>%</small></span>" +
             '<span class="overall-count"><strong>' + s.finished + "</strong> / " + s.total + " 授業 完了</span>" +
           "</div>" +
-          '<span class="required-count">' + (s.total ? s.done + " / " + s.required + " 必須項目" : "まず授業を登録してください") + "</span>" +
         "</div>" +
         progressHTML(s.percent, false) +
         '<div class="submit-actions">' +
@@ -1164,7 +1210,6 @@
                 '<span class="submit-secondary-text">' + esc(hintText) + "</span>") +
           "</div>" +
           '<div class="submit-button-group">' +
-            (!s.allFinished ? '<button type="button" class="secondary-button next-blank" data-action="next-incomplete">未回答を入力</button>' : "") +
             '<button type="button" class="primary-button send-button' + (submitted ? " already-sent" : "") + '" data-action="submit"' +
               (!s.canSubmit || state.busySubmitting || submitted ? " disabled" : "") + ">" +
               sendLabel +
@@ -1182,7 +1227,10 @@
     const r = c.review;
     const percent = coursePercent(c);
     const files = c.attachments || [];
-    const nextIncomplete = sortedCourses(state.draft.courses).filter((x) => coursePercent(x) < 100 && x.id !== c.id);
+    const ordered = sortedCourses(state.draft.courses);
+    const curIdx = ordered.findIndex((x) => x.id === c.id);
+    const prevCourse = curIdx > 0 ? ordered[curIdx - 1] : null;
+    const nextCourse = curIdx >= 0 && curIdx < ordered.length - 1 ? ordered[curIdx + 1] : null;
 
     return (
       '<div class="modal-backdrop drawer-backdrop" data-backdrop-close="review">' +
@@ -1195,11 +1243,10 @@
             '<div class="review-progress-panel">' +
               '<div class="review-progress-top">' +
                 '<div><div class="muted-label">この授業の達成度</div>' +
-                '<div class="review-progress-number"><strong id="rv-pct">' + percent + '<span>%</span></strong><span id="rv-cnt">' + completeCount(r) + " / " + REQUIRED_PER_COURSE + " 必須項目" + (completeCount(r) < REQUIRED_PER_COURSE ? "（あと" + (REQUIRED_PER_COURSE - completeCount(r)) + "項目）" : " · 完了") + "</span></div></div>" +
+                '<div class="review-progress-number"><strong id="rv-pct">' + percent + "<span>%</span></strong></div></div>" +
                 '<button type="button" class="text-button" data-action="edit-active-course">授業情報を編集</button>' +
               "</div>" +
               progressHTML(percent, false) +
-              "<p>" + (percent === 100 ? "必須項目の回答が完了しました。任意項目も必要に応じて記入できます。" : "任意項目は達成度に含まれません。入力内容は自動保存されます。") + "</p>" +
             "</div>" +
 
             '<div class="quick-teacher-row">' +
@@ -1209,14 +1256,12 @@
             "</div>" +
 
             '<section class="question-section">' +
-              '<div class="question-section-heading"><h3>5段階評価</h3><p>各項目を星1〜5で評価してください（3が標準の目安です）。</p></div>' +
+              '<div class="question-section-heading"><h3>5段階評価</h3></div>' +
               RATINGS.map((field) => {
                 const val = r[field.key];
-                const meaning = val !== null && field.guide && field.guide[val] ? field.guide[val] : "";
                 return (
                   '<div class="rating-question">' +
-                    '<div class="rating-top"><span>' + field.label + ' ' + '<span class="required-badge">必須</span>' + '</span>' +
-                    '<strong class="' + (val === null ? "unrated-score" : "rating-score") + '">' + (val === null ? "未回答" : val + " / 5" + (meaning ? " · " + meaning : "")) + "</strong></div>" +
+                    '<div class="rating-top"><span>' + field.label + ' <span class="required-badge">必須</span></span></div>' +
                     '<div class="rating-stars">' +
                       [1, 2, 3, 4, 5].map((v) =>
                         '<button type="button" class="' + (val !== null && v <= val ? "selected" : "") + '" data-rate-key="' + field.key + '" data-rate-val="' + v + '">' +
@@ -1312,7 +1357,7 @@
             "</section>" +
 
             '<section class="question-section">' +
-              '<div class="question-section-heading"><h3>以下の中で、もっともよく当てはまるものをお答えください！</h3><p>左が「そう思わない」、右が「そう思う」です。各項目1つずつ選んでください。</p></div>' +
+              '<div class="question-section-heading"><h3>以下の中で、もっともよく当てはまるものをお答えください！</h3></div>' +
               VISIBLE_LIKERT_INDICES.map((i) => {
                 const q = LIKERT[i];
                 const isOpt = LIKERT_OPTIONAL_INDICES.has(i);
@@ -1369,7 +1414,7 @@
                 '<div class="attachment-list">' +
                   files.map((a) =>
                     '<div class="attachment-item">' +
-                      "<div><strong>" + esc(a.name) + "</strong><small>" + formatBytes(a.size) + (a.url ? "・Googleドライブ保存済み" : "・ローカル記録") + "</small></div>" +
+                      "<div><strong>" + esc(a.name) + "</strong><small>" + formatBytes(a.size) + (a.url ? "・アップロード済み" : "・ローカル記録") + "</small></div>" +
                       '<button type="button" class="icon-button danger-text" aria-label="削除" data-del-file="' + esc(a.id) + '">✕</button>' +
                     "</div>"
                   ).join("") +
@@ -1380,15 +1425,16 @@
                 '<textarea rows="4" maxlength="4000" data-review-text="tips">' + esc(r.tips) + "</textarea>" +
               "</label>" +
             "</section>" +
-            '<div class="end-question-note">入力内容は自動保存されます。最後に画面下部の送信ボタンから提出してください。</div>' +
-          "</div>" +
-          '<footer class="modal-footer">' +
-            '<span class="save-indicator save-' + state.syncStatus + ' compact" data-sync-indicator data-compact>' + syncLabelHTML(true) + "</span>" +
-            '<div class="drawer-buttons">' +
-              (nextIncomplete.length ? '<button type="button" class="secondary-button" data-action="next-course" data-next-id="' + esc(nextIncomplete[0].id) + '">次の未回答授業</button>' : "") +
-              '<button type="button" class="primary-button" data-action="close-review">閉じる</button>' +
+            '<div class="review-bottom-nav">' +
+              (prevCourse
+                ? '<button type="button" class="secondary-button review-nav-btn" data-action="next-course" data-next-id="' + esc(prevCourse.id) + '">← 前へ</button>'
+                : '<button type="button" class="secondary-button review-nav-btn" data-action="close-review">← 戻る</button>') +
+              '<span class="save-indicator save-' + state.syncStatus + ' compact" data-sync-indicator data-compact>' + syncLabelHTML(true) + "</span>" +
+              (nextCourse
+                ? '<button type="button" class="primary-button review-nav-btn" data-action="next-course" data-next-id="' + esc(nextCourse.id) + '">次へ →</button>'
+                : '<button type="button" class="primary-button review-nav-btn" data-action="close-review">閉じる</button>') +
             "</div>" +
-          "</footer>" +
+          "</div>" +
         "</div>" +
       "</div>"
     );
@@ -1475,7 +1521,7 @@
           '<button type="button" class="icon-button modal-close" data-action="close-success">✕</button></header>' +
           '<div class="modal-content"><div class="submission-success">' +
             "<strong>" + s.finished + "授業の評価を提出しました。</strong>" +
-            "<p>" + (GAS_ENDPOINT ? "回答は運営者のスプレッドシートに保存されています。あとから内容を編集して再提出することもできます。" : "ローカルお試しモードでの送信が完了しました。") + "</p>" +
+            "<p>" + (GAS_ENDPOINT ? "回答は保存されました。あとから内容を編集して再提出することもできます。" : "ローカルお試しモードでの送信が完了しました。") + "</p>" +
           "</div></div>" +
           '<footer class="modal-footer"><button type="button" class="primary-button" data-action="close-success">時間割に戻る</button></footer>' +
         "</div>" +
@@ -1495,7 +1541,7 @@
           '<button type="button" class="brand-button" data-step="' + (state.draft.courses.length ? 3 : 1) + '">' +
             '<div class="brand"><img src="./keiken-logo.png" alt="けーけん" class="brand-logo" /><span class="brand-title">授業評価アンケート</span></div>' +
           "</button>" +
-          '<div class="header-status"><span class="save-indicator save-' + state.syncStatus + '" data-sync-indicator>' + syncLabelHTML(false) + "</span></div>" +
+          (state.step !== 3 ? '<div class="header-status"><span class="save-indicator save-' + state.syncStatus + '" data-sync-indicator>' + syncLabelHTML(false) + "</span></div>" : "") +
         "</div></header>" +
         '<main class="page-main ' + (state.step === 3 ? "survey-main" : "form-step-main") + '">' +
           renderStepNav() +
@@ -2097,18 +2143,84 @@
       render();
       return;
     }
+    if (btn.dataset.delSavedSheet) {
+      const targetId = btn.dataset.delSavedSheet;
+      const savedList = Array.isArray(state.draft.uploadedSheets) ? state.draft.uploadedSheets : [];
+      const idx = savedList.findIndex((x) => x.id === targetId);
+      if (idx >= 0) {
+        const removed = savedList.splice(idx, 1)[0];
+        const idSet = new Set(removed.courseIds || []);
+        const removedCourses = state.draft.courses.filter((c) => idSet.has(c.id));
+        state.draft.courses = state.draft.courses.filter((c) => !idSet.has(c.id));
+        if (!Array.isArray(state.draft.deletedSheets)) state.draft.deletedSheets = [];
+        state.draft.deletedSheets.unshift({
+          id: uniqueId(),
+          kind: "saved",
+          label: removed.label || (idx + 1) + "枚目の時間割",
+          termLabel: removed.termLabel || "",
+          imgName: removed.imgName || "",
+          courses: removedCourses,
+          sheetMeta: removed,
+        });
+        render();
+        void syncNow(false);
+      }
+      return;
+    }
     if (btn.dataset.delSheet) {
       saveCurrentImpToSheet();
       const targetId = btn.dataset.delSheet;
       const idx = state.imp.sheets.findIndex((x) => x.id === targetId);
       if (idx >= 0) {
         const removed = state.imp.sheets.splice(idx, 1)[0];
-        if (removed && removed.objectURL) URL.revokeObjectURL(removed.objectURL);
+        const savedCount = (state.draft.uploadedSheets || []).length;
+        if (!Array.isArray(state.draft.deletedSheets)) state.draft.deletedSheets = [];
+        state.draft.deletedSheets.unshift({
+          id: uniqueId(),
+          kind: "pending",
+          label: (savedCount + idx + 1) + "枚目の時間割",
+          termLabel: removed.termLabel || "",
+          sheet: removed,
+        });
         if (state.imp.activeSheetId === targetId) {
           const nextSh = state.imp.sheets[Math.max(0, idx - 1)] || state.imp.sheets[0] || null;
           loadSheetIntoImp(nextSh);
         }
+        saveLocal();
         render();
+      }
+      return;
+    }
+    if (btn.dataset.restoreSheet) {
+      const targetId = btn.dataset.restoreSheet;
+      const delList = Array.isArray(state.draft.deletedSheets) ? state.draft.deletedSheets : [];
+      const idx = delList.findIndex((x) => x.id === targetId);
+      if (idx >= 0) {
+        const rec = delList.splice(idx, 1)[0];
+        if (rec.kind === "saved") {
+          const existingIds = new Set(state.draft.courses.map((c) => c.id));
+          (rec.courses || []).forEach((c) => {
+            if (!existingIds.has(c.id)) state.draft.courses.push(c);
+          });
+          if (!Array.isArray(state.draft.uploadedSheets)) state.draft.uploadedSheets = [];
+          state.draft.uploadedSheets.push(rec.sheetMeta || {
+            id: uniqueId(),
+            label: rec.label,
+            termLabel: rec.termLabel || "",
+            imgName: rec.imgName || "",
+            courseIds: (rec.courses || []).map((c) => c.id),
+            count: (rec.courses || []).length,
+          });
+          if (delList.length === 0) state.showRestorePicker = false;
+          render();
+          void syncNow(false);
+        } else if (rec.sheet) {
+          state.imp.sheets.push(rec.sheet);
+          loadSheetIntoImp(rec.sheet);
+          if (delList.length === 0) state.showRestorePicker = false;
+          saveLocal();
+          render();
+        }
       }
       return;
     }
@@ -2155,6 +2267,10 @@
       state.hideLineBanner = true;
       render();
     }
+    else if (action === "toggle-restore-picker") {
+      state.showRestorePicker = !state.showRestorePicker;
+      render();
+    }
     else if (action === "add-another-term") {
       const imp = state.imp;
       if (imp.abort) imp.abort.abort();
@@ -2190,6 +2306,7 @@
       if (multi && before > 0 && getTerms(next).length === 0) {
         next = next.map((c) => ({ ...c, term: c.term || "1枚目の時間割" }));
       }
+      if (!Array.isArray(state.draft.uploadedSheets)) state.draft.uploadedSheets = [];
       let termSeq = getTerms(next).length;
       for (let i = 0; i < sheetsToApply.length; i++) {
         const sh = sheetsToApply[i];
@@ -2200,8 +2317,18 @@
           termSeq += 1;
           term = termSeq + "枚目の時間割";
         }
+        const prevIds = new Set(next.map((c) => c.id));
         next = toCourses(valid, next, term);
         if (next.length > 100) { imp.error = "一度に登録できる授業は100件までです。"; render(); return; }
+        const addedIds = next.filter((c) => !prevIds.has(c.id)).map((c) => c.id);
+        state.draft.uploadedSheets.push({
+          id: sh.id || uniqueId(),
+          label: (state.draft.uploadedSheets.length + 1) + "枚目の時間割",
+          termLabel: term,
+          imgName: sh.imgName || "",
+          courseIds: addedIds,
+          count: addedIds.length || valid.length,
+        });
         if (term) lastTerm = term;
       }
 
@@ -2357,4 +2484,8 @@
   });
 
   render();
+  // 端末に保存済みの回答がある場合、ページを開いた瞬間に自動同期して未反映分を回収する
+  if (GAS_ENDPOINT && state.draft.courses.length > 0) {
+    void syncNow(false);
+  }
 })();
